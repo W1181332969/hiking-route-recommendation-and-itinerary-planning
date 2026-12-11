@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>徒步路线推荐与行程规划</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar"><div class="wrap bar"><button type="button" class="brand nav-button" data-screen="settings"><span class="mark" aria-hidden="true">↗</span> 徒步行程规划</button><button type="button" class="nav-button" data-screen="saved">我的行程</button></div></header>
+  <main class="wrap content">
+    <section class="screen" id="settings-screen" aria-labelledby="intro-heading">
+      <div class="intro">
+        <p class="kicker">课程项目 · 本地演示</p>
+        <h1 id="intro-heading" tabindex="-1">用你的出行条件筛选徒步路线</h1>
+        <p>挑一条适合的路线，查看每天走多远、在哪过夜，以及出发前该带什么。</p>
+      </div>
+      <section class="panel planner" aria-labelledby="settings-heading">
+        <h2 id="settings-heading">出行条件</h2>
+        <form id="preferences">
+          <fieldset><legend>徒步方式</legend><div class="toggle"><label><input type="radio" name="mode" value="light" checked><span>轻装住宿</span></label><label><input type="radio" name="mode" value="heavy"><span>重装露营</span></label></div></fieldset>
+          <label>候选区域<select name="region"><option>青溪演示区</option><option>武汉东湖</option></select></label>
+          <div><label>出发日期<input required type="date" name="date" aria-describedby="date-error"></label><p id="date-error" class="field-error" aria-live="polite"></p></div>
+          <div class="form-row"><label>行程天数<input required type="number" name="days" min="1" max="7" step="1" value="3"></label><label>徒步经验<select name="experience"><option value="novice">新手</option><option value="regular">有经验</option></select></label></div>
+          <div class="form-row"><label>每日上限<input required type="number" name="limit" min="0.5" max="24" step="0.5" value="5"></label><label>上限单位<select name="unit"><option value="hours">小时</option><option value="km">公里</option></select></label></div>
+          <p class="hint" id="limit-hint">新手可按每天愿意走多久填写。估时计入爬升、路面、负重和休息。</p>
+          <button type="submit" class="primary" disabled>推荐路线</button>
+          <noscript><p class="field-error">启用 JavaScript 后可推荐路线。</p></noscript>
+        </form>
+      </section>
+    </section>
+    <section class="screen" id="candidates-screen" aria-labelledby="results-heading" hidden>
+      <div class="screen-nav"><button type="button" class="nav-button" data-back>← 修改出行条件</button></div>
+      <div class="panel">
+        <div class="section-head"><h1 class="screen-title" id="results-heading" tabindex="-1">候选路线</h1><span class="tag" id="route-region"></span></div>
+        <div id="results"></div>
+      </div>
+    </section>
+    <section class="screen" id="trip-screen" aria-labelledby="trip-heading" hidden>
+      <div class="screen-nav"><button type="button" class="nav-button" id="trip-back" data-back>← 返回候选路线</button></div>
+      <div class="panel" id="trip"></div>
+    </section>
+    <section class="screen" id="saved-screen" aria-labelledby="saved-heading" hidden>
+      <div class="screen-nav"><button type="button" class="nav-button" data-back>← 返回</button></div>
+      <div class="panel">
+        <h1 class="screen-title" id="saved-heading" tabindex="-1">我的行程</h1>
+        <div id="history"></div>
+      </div>
+    </section>
+    <p class="demo-note">青溪演示区使用模拟资料。武汉东湖路线使用公开资料，天气更新需要联网。</p>
+  </main>
+  <div id="print-sheet" aria-hidden="true"></div>
+  <script type="module" src="app.mjs"></script>
+</body>
+</html>
