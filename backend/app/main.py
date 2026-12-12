@@ -1,7 +1,10 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.gzip import GZipMiddleware
+from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 
 from app.api import itineraries, planning, routes
 from app.config import BACKEND_DIR, Settings
@@ -27,6 +30,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             engine.dispose()
 
     application = FastAPI(title="徒步路线推荐与行程规划", version="0.1.0", lifespan=lifespan)
+    application.add_middleware(GZipMiddleware, minimum_size=1024)
+
+    @application.get("/api/health", tags=["health"])
+    def health(request: Request):
+        try:
+            with request.app.state.engine.connect() as connection:
+                connection.execute(text("SELECT 1"))
+        except OperationalError as error:
+            raise HTTPException(503, "数据库暂不可用。") from error
+        return {"status": "ok", "database": "ready"}
+
     for router in (routes.router, planning.router, itineraries.router):
         application.include_router(router)
     if settings.frontend and (settings.frontend / "index.template.html").is_file():

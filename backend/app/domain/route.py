@@ -78,8 +78,13 @@ class Route(RouteData):
         for index, segment in enumerate(self.segments):
             if (segment.start_index, segment.end_index) != (index, index + 1):
                 raise ValueError(f"第 {index + 1} 段未按顺序连接相邻节点。")
-            if segment.geometry and len(segment.geometry) < 2:
-                raise ValueError("有轨迹的路段至少需要两个坐标。")
+            if segment.geometry:
+                if len(segment.geometry) < 2:
+                    raise ValueError("有轨迹的路段至少需要两个坐标。")
+                endpoints = (self.nodes[index].point, self.nodes[index + 1].point)
+                track_ends = (segment.geometry[0], segment.geometry[-1])
+                if any(point is not None and point != track_end for point, track_end in zip(endpoints, track_ends)):
+                    raise ValueError(f"第 {index + 1} 段的轨迹端点与路线节点不一致。")
         for node in self.nodes:
             for option in node.overnight:
                 if self.source_kind != "demo" and option.verified and not option.source_url:

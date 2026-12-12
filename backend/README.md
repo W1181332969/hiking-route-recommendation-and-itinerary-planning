@@ -29,11 +29,12 @@ Python 3.11+、FastAPI、SQLAlchemy、SQLite 和 Alembic。启动命令见[项�
 .\.venv\Scripts\python.exe -m scripts.import_routes curated data/raw/east_lake_review.json
 ```
 
-第一条真实两日路线的生成文件已放入 `data/seeds/east_lake_network.json`，随项目启动即能使用。生成时使用了 [Copernicus N30E114 高程瓦片](https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N30_00_E114_00_DEM/Copernicus_DSM_COG_10_N30_00_E114_00_DEM.tif)，在上述导出命令末尾加 `--dem data/raw/east_lake.tif --dem-source https://registry.opendata.aws/copernicus-dem/` 可重算爬升。OSM 更新后线路可能变化，审核后再导入。导入工具仍保留按范围筛命名道路的 `osm-candidates` 和按 way 编号导入的 `osm`。
+五条 OSM 路线的生成文件已放入 `data/seeds/east_lake_network.json`，随项目启动即能使用。清单包含用于轻装两日和三日规划的两处过夜候选，其住宿信息及地图位置通过公开资料核对。生成时使用了 [Copernicus N30E114 高程瓦片](https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N30_00_E114_00_DEM/Copernicus_DSM_COG_10_N30_00_E114_00_DEM.tif)，在上述导出命令末尾加 `--dem data/raw/east_lake.tif --dem-source https://registry.opendata.aws/copernicus-dem/` 可重算爬升。OSM 更新后线路可能变化，审核后再导入。导入工具仍保留按范围筛命名道路的 `osm-candidates` 和按 way 编号导入的 `osm`。
 
 - 路网数据 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，使用 ODbL。路线文件保留节点清单和所用 way 来源。
 - 高程数据来自 [Copernicus DEM GLO-30 Public](https://registry.opendata.aws/copernicus-dem/)，本项目约每 30 米采样一次，取三点中值平滑后累计上升，结果为估算。
-- 西门过夜点使用公开经营资料与地图位置核对。乐游苑位于森林公园西门附近，订房和最后的住宿接驳需另行确认。 [景区资料](https://www.whdonghu.gov.cn/ztzl_6323/wlzl/202601/t20260122_2716447.shtml) · [住宿资料](https://hotels.ctrip.com/hotels/108798034.html)
+- 住宿点分别为沙湾村的东湖磨山青年旅社、森林公园西门附近的乐游苑。对应的路线节点是步行接驳点。公开资料用于核对住宿名称与位置，房态、营业时间和当天通行条件需在出发前确认。 [东湖磨山青年旅社](https://hotels.ctrip.com/hotels/107157210.html) · [乐游苑](https://hotels.ctrip.com/hotels/108798034.html)
+- 6 条公开里程的出处为[武汉市人民政府](https://www.wuhan.gov.cn/sy/whyw/202406/t20240625_2420046.shtml)和[武汉市发展改革委](https://fgw.wuhan.gov.cn/xwzx/mtgz/202001/t20200115_862157.html)。当前 4 条青溪路线的模拟数据明确标注，且保持在独立区域。
 
 ## 页面使用的接口
 
@@ -44,8 +45,26 @@ Python 3.11+、FastAPI、SQLAlchemy、SQLite 和 Alembic。启动命令见[项�
 | 保存与读取 | `POST /api/itineraries`、`GET /api/itineraries`、`GET /api/itineraries/{id}` |
 | 更新营地或完成状态 | `PATCH /api/itineraries/{id}`，提交当前 `revision` |
 | 路线资料 | `GET /api/routes`、`GET /api/routes/{id}` |
+| 地图轨迹 | `GET /api/routes/{id}/map`、`GET /api/itineraries/{id}/map` |
+| 本地健康检查 | `GET /api/health` |
 
-## 验证
+## 非功能需求和验证
+
+| 要求 | 已实现与验证 |
+| --- | --- |
+| 性能 | 地图轨迹按需请求，大于 1 KB 的响应支持 gzip。本地 15 条路线、每个接口 100 次请求、并发 10，推荐 P95 约 163 ms，三日路线地图 P95 约 104 ms，满足本轮本地演示目标 P95 ≤ 300 ms。统计不含公网地图瓦片和天气响应。 |
+| 数据一致性 | 路线导入使用事务，校验路段顺序及轨迹端点。行程更新检查版本号，路线或轨迹修改后，旧行程继续使用保存时的快照。 |
+| 可用性 | 健康检查验证数据库连接，浏览器请求有超时提示。公网底图不可用时，可继续缩放已入库的轨迹。缺少坐标时展示文字提示。 |
+| 兼容性 | 用 Chromium 验证宽度 390 px 与桌面操作。地图库 Leaflet 1.9.4 随项目提供，底图只在打开地图时按视口请求。 [Leaflet](https://leafletjs.com/) · [OpenStreetMap 瓦片政策](https://operations.osmfoundation.org/policies/tiles/) |
+| 安全与范围 | 服务按本地入口启动，接口验证日期、行程天数及每日上限。当前 SQLite 存档适用于同一个本地实例。用户认证、权限隔离和生产级压测尚未纳入课程版本。 |
+
+启动服务后可用下列命令复测本地接口响应：
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.benchmark_api --requests 100 --workers 10
+```
+
+## 运行自动化测试
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -e ".[dev,osm,elevation]"

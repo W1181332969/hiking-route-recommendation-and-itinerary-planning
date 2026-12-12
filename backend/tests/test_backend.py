@@ -33,7 +33,9 @@ def test_standalone_api(database):
     with TestClient(create_app(Settings(database, None))) as client:
         assert client.get("/").status_code == 404
         routes = client.get("/api/routes", params={"region": "武汉东湖"}).json()
-        assert {route["id"] for route in routes} == {"shuxiang", "east-lake-huzhong", "east-lake-hushan", "east-lake-botanical-forest"}
+        assert len(routes) == 11
+        assert len([route for route in routes if route["source_kind"] == "osm"]) == 5
+        assert all(route["source_url"] and route["weather_point"] for route in routes)
         assert client.get("/api/routes/shuxiang").json()["segments"][0]["ascent_meters"] is None
         assert client.get("/api/routes/missing").status_code == 404
 
@@ -63,10 +65,12 @@ def test_sourced_single_day_and_limit(client):
     assert response.status_code == 200
     results = response.json()
     assert {"shuxiang", "east-lake-huzhong"} <= {result["route_id"] for result in results}
-    assert results[0]["estimated_without_full_ascent"]
+    assert next(result for result in results if result["route_id"] == "shuxiang")["estimated_without_full_ascent"]
     assert results[0]["days"][0]["night"] is None
     assert client.post("/api/recommendations", json=dict(preferences, days=2, mode="heavy")).json() == []
     assert client.post("/api/recommendations", json=dict(preferences, limit=1)).json() == []
+    assert client.post("/api/recommendations", json=dict(preferences, limit=101)).status_code == 422
+    assert client.post("/api/recommendations", json=dict(preferences, unit="hours", limit=25)).status_code == 422
 
 
 def test_validates_date_and_camp_choice(client):
@@ -145,8 +149,8 @@ def test_east_lake_real_two_day_plan_saves_and_reopens(client):
     result = client.post("/api/recommendations", json=preferences)
     assert result.status_code == 200
     plans = result.json()
-    assert [plan["route_id"] for plan in plans] == ["east-lake-botanical-forest"]
-    plan = plans[0]
+    assert {plan["route_id"] for plan in plans} == {"east-lake-botanical-forest", "east-lake-lingbo-botanical"}
+    plan = next(plan for plan in plans if plan["route_id"] == "east-lake-botanical-forest")
     assert plan["route"]["source_kind"] == "osm"
     assert plan["route"]["weather_point"] is not None
     first, second = plan["days"]
@@ -198,3 +202,43 @@ def test_migration_backfills_weather_and_preserves_old_saved_plan(database):
         assert saved["route"]["weather_point"] == current["weather_point"]
         assert saved["days"][0]["distance_meters"] == entry.plan.days[0].distance_meters
         assert saved["days"][0]["rough"] is False
+
+
+def test_expanded_catalog_three_day_geometry_and_saved_map(client, database):
+    assert client.get("/api/health").json() == {"status": "ok", "database": "ready"}
+    assert client.get("/vendor/leaflet/leaflet.js").status_code == 200
+    route_id = "east-lake-lingbo-forest"
+    route_map = client.get(f"/api/routes/{route_id}/map").json()
+    for index, track in enumerate(route_map["segments"]):
+        assert track[0] == route_map["nodes"][index]["point"]
+        assert track[-1] == route_map["nodes"][index + 1]["point"]
+    assert client.get("/api/routes/east-lake-huzhong/map").json()["segments"] == [[]]
+    assert client.get("/api/routes/nonexistent/map").status_code == 404
+    params = dict(PREFERENCES, region="武汉东湖", mode="light", days=3, limit=10)
+    recommendations = client.post("/api/recommendations", json=params).json()
+    assert [plan["route_id"] for plan in recommendations] == [route_id]
+    days = recommendations[0]["days"]
+    assert "磨山青年旅社" in days[0]["night"]
+    assert "乐游苑" in days[1]["night"]
+    assert days[2]["night"] is None
+    entry = client.post("/api/itineraries", json={"route_id": route_id, "preferences": params}).json()
+    snapshot_url = f"/api/itineraries/{entry['id']}/map"
+    assert client.get(snapshot_url).json() == route_map
+
+    engine = database_engine(database)
+    try:
+        with Session(engine) as session:
+            route = RouteRepository(session).get(route_id)
+        route.nodes[0].name = "已更新的起点名称"
+        import_routes(engine, [route])
+    finally:
+        engine.dispose()
+    assert client.get(f"/api/routes/{route_id}/map").json() != route_map
+    assert client.get(snapshot_url).json() == route_map
+
+
+def test_route_import_rejects_geometry_that_misses_node():
+    route = load_curated(BACKEND_DIR / "data/seeds/east_lake_network.json")[0].model_dump(mode="json")
+    route["segments"][0]["geometry"][0]["latitude"] += 0.001
+    with pytest.raises(ValueError, match="轨迹端点"):
+        Route.model_validate(route)

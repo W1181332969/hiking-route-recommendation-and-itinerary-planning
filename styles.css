@@ -114,3 +114,18 @@ details button { margin-top: 5px; }
   #print-sheet td, #print-sheet th { padding: 6px; border: 1px solid #abb5ac; text-align: left; }
   #print-sheet tr { break-inside: avoid; }
 }
+
+.route-map {
+  height: clamp(300px, 49vh, 540px);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #eaf0ed;
+}
+.map-picker { max-width: 190px; margin-bottom: .65rem; }
+.map-legend { display: flex; flex-wrap: wrap; gap: .8rem; padding: 0; list-style: none; }
+.map-legend span { display: inline-block; width: 1rem; height: .3rem; margin-right: .35rem; vertical-align: middle; }
+.route-map-pin {
+  display: grid; place-items: center; color: white; background: #185c47; border: 2px solid white;
+  border-radius: 50%; font-weight: bold; box-shadow: 0 1px 5px #0006;
+}
+.route-map { z-index: 0; }

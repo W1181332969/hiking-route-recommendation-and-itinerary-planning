@@ -4,15 +4,27 @@
     "name": "东湖植物园至森林公园两日步行线",
     "region": "武汉东湖",
     "surface": "公开路网组合，包含绿道、景区步道及接驳道路",
-    "bounds": [30.503, 114.382, 30.560, 114.454],
-    "weather_point": { "latitude": 30.539828, "longitude": 114.405643, "timezone": "Asia/Shanghai" },
+    "bounds": [
+      30.503,
+      114.382,
+      30.56,
+      114.454
+    ],
+    "weather_point": {
+      "latitude": 30.539828,
+      "longitude": 114.405643,
+      "timezone": "Asia/Shanghai"
+    },
     "source_references": [
       "https://www.whdonghu.gov.cn/ztzl_6323/wlzl/202601/t20260122_2716447.shtml",
       "https://hotels.ctrip.com/hotels/108798034.html",
       "https://m.wuhan.com/xinwen/76337.html"
     ],
     "waypoints": [
-      { "osm_node_id": 13807376452, "name": "植物园路 · 武汉植物园站附近" },
+      {
+        "osm_node_id": 13807376452,
+        "name": "植物园路 · 武汉植物园站附近"
+      },
       {
         "osm_node_id": 13669105425,
         "name": "马鞍山森林公园西门驿站附近",
@@ -25,7 +37,190 @@
           }
         ]
       },
-      { "osm_node_id": 10011888587, "name": "珞喻东路北侧步道 · 森林公园站附近" }
+      {
+        "osm_node_id": 10011888587,
+        "name": "珞喻东路北侧步道 · 森林公园站附近"
+      }
+    ]
+  },
+  {
+    "id": "east-lake-liyuan-jiunv",
+    "name": "梨园广场至九女墩步行段",
+    "region": "武汉东湖",
+    "surface": "OSM 步行路网与接驳道路",
+    "bounds": [
+      30.503,
+      114.345,
+      30.598,
+      114.468
+    ],
+    "weather_point": {
+      "latitude": 30.539828,
+      "longitude": 114.405643,
+      "timezone": "Asia/Shanghai"
+    },
+    "source_references": [
+      "https://www.whdonghu.gov.cn/ztzl_6323/wlzl/202601/t20260122_2716447.shtml",
+      "https://fgw.wuhan.gov.cn/xwzx/mtgz/202001/t20200115_862157.html"
+    ],
+    "waypoints": [
+      {
+        "osm_node_id": 1405272480,
+        "name": "梨园广场站"
+      },
+      {
+        "osm_node_id": 5180395781,
+        "name": "九女墩站附近"
+      }
+    ]
+  },
+  {
+    "id": "east-lake-moshan-luoyan",
+    "name": "磨山站至落雁景区接驳步行段",
+    "region": "武汉东湖",
+    "surface": "OSM 步行路网与接驳道路",
+    "bounds": [
+      30.503,
+      114.345,
+      30.598,
+      114.468
+    ],
+    "weather_point": {
+      "latitude": 30.539828,
+      "longitude": 114.405643,
+      "timezone": "Asia/Shanghai"
+    },
+    "source_references": [
+      "https://www.whdonghu.gov.cn/ztzl_6323/wlzl/202601/t20260122_2716447.shtml"
+    ],
+    "waypoints": [
+      {
+        "osm_node_id": 14322514139,
+        "name": "鲁磨路磨山站附近"
+      },
+      {
+        "osm_node_id": 1628031909,
+        "name": "青王路落雁景区站附近"
+      }
+    ]
+  },
+  {
+    "id": "east-lake-lingbo-botanical",
+    "name": "凌波门至武汉植物园两日步行线",
+    "region": "武汉东湖",
+    "surface": "OSM 步行路网与接驳道路",
+    "bounds": [
+      30.503,
+      114.345,
+      30.598,
+      114.468
+    ],
+    "weather_point": {
+      "latitude": 30.539828,
+      "longitude": 114.405643,
+      "timezone": "Asia/Shanghai"
+    },
+    "source_references": [
+      "https://www.whdonghu.gov.cn/ztzl_6323/wlzl/202601/t20260122_2716447.shtml",
+      "https://hotels.ctrip.com/hotels/107157210.html"
+    ],
+    "waypoints": [
+      {
+        "osm_node_id": 1199819110,
+        "name": "凌波门"
+      },
+      {
+        "osm_node_id": 13621591253,
+        "name": "东湖南路风光村站附近"
+      },
+      {
+        "osm_node_id": 4807268937,
+        "name": "沙湾村步行接驳点",
+        "overnight": [
+          {
+            "kind": "lodging",
+            "name": "东湖磨山青年旅社（沙湾村，短距离接驳）",
+            "source_url": "https://hotels.ctrip.com/hotels/107157210.html",
+            "verified": true
+          }
+        ]
+      },
+      {
+        "osm_node_id": 14322514139,
+        "name": "鲁磨路磨山站附近"
+      },
+      {
+        "osm_node_id": 13807376452,
+        "name": "植物园路 · 武汉植物园站附近"
+      }
+    ]
+  },
+  {
+    "id": "east-lake-lingbo-forest",
+    "name": "凌波门至森林公园三日步行线",
+    "region": "武汉东湖",
+    "surface": "OSM 步行路网与接驳道路",
+    "bounds": [
+      30.503,
+      114.345,
+      30.598,
+      114.468
+    ],
+    "weather_point": {
+      "latitude": 30.539828,
+      "longitude": 114.405643,
+      "timezone": "Asia/Shanghai"
+    },
+    "source_references": [
+      "https://www.whdonghu.gov.cn/ztzl_6323/wlzl/202601/t20260122_2716447.shtml",
+      "https://hotels.ctrip.com/hotels/107157210.html",
+      "https://hotels.ctrip.com/hotels/108798034.html"
+    ],
+    "waypoints": [
+      {
+        "osm_node_id": 1199819110,
+        "name": "凌波门"
+      },
+      {
+        "osm_node_id": 13621591253,
+        "name": "东湖南路风光村站附近"
+      },
+      {
+        "osm_node_id": 4807268937,
+        "name": "沙湾村步行接驳点",
+        "overnight": [
+          {
+            "kind": "lodging",
+            "name": "东湖磨山青年旅社（沙湾村，短距离接驳）",
+            "source_url": "https://hotels.ctrip.com/hotels/107157210.html",
+            "verified": true
+          }
+        ]
+      },
+      {
+        "osm_node_id": 14322514139,
+        "name": "鲁磨路磨山站附近"
+      },
+      {
+        "osm_node_id": 13807376452,
+        "name": "植物园路 · 武汉植物园站附近"
+      },
+      {
+        "osm_node_id": 13669105425,
+        "name": "马鞍山森林公园西门驿站附近",
+        "overnight": [
+          {
+            "kind": "lodging",
+            "name": "乐游苑（西门附近，另有短距离步行）",
+            "source_url": "https://hotels.ctrip.com/hotels/108798034.html",
+            "verified": true
+          }
+        ]
+      },
+      {
+        "osm_node_id": 10011888587,
+        "name": "珞喻东路北侧步道 · 森林公园站附近"
+      }
     ]
   }
 ]

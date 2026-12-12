@@ -2,8 +2,10 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>徒步路线推荐与行程规划</title>
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -50,6 +52,7 @@
     <p class="demo-note">青溪算法演示区使用模拟资料。武汉东湖路线使用公开资料与地图路网，天气更新需要联网。地图路网 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>。</p>
   </main>
   <div id="print-sheet" aria-hidden="true"></div>
+  <script src="vendor/leaflet/leaflet.js"></script>
   <script type="module" src="app.mjs"></script>
 </body>
 </html>

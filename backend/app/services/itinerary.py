@@ -83,6 +83,10 @@ def get(session: Session, itinerary_id: str) -> SavedItinerary:
     return _view(_get(session, itinerary_id))
 
 
+def get_route_snapshot(session: Session, itinerary_id: str) -> Route:
+    return Route.model_validate(_get(session, itinerary_id).route_snapshot)
+
+
 def list_saved(session: Session) -> list[SavedItinerary]:
     return [_view(row) for row in session.scalars(select(ItineraryRow).order_by(ItineraryRow.id))]
 

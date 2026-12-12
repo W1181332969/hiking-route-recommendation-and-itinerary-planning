@@ -57,5 +57,107 @@
       "longitude": 114.405643,
       "timezone": "Asia/Shanghai"
     }
+  },
+  {
+    "id": "east-lake-jiaoye",
+    "name": "东湖绿道郊野道",
+    "region": "武汉东湖",
+    "surface": "绿道（公开总里程）",
+    "source_kind": "published",
+    "source_url": "https://fgw.wuhan.gov.cn/xwzx/mtgz/202001/t20200115_862157.html",
+    "source_references": [
+      "https://www.whdonghu.gov.cn/ztzl_6323/wlzl/202601/t20260122_2716447.shtml"
+    ],
+    "weather_point": {
+      "latitude": 30.539828,
+      "longitude": 114.405643,
+      "timezone": "Asia/Shanghai"
+    },
+    "landmarks": [
+      "落霞归雁",
+      "曲港听荷"
+    ],
+    "nodes": [
+      {
+        "name": "鹅咀"
+      },
+      {
+        "name": "花木城"
+      }
+    ],
+    "segments": [
+      {
+        "start_index": 0,
+        "end_index": 1,
+        "distance_meters": 19960
+      }
+    ]
+  },
+  {
+    "id": "east-lake-senlin",
+    "name": "东湖绿道森林道",
+    "region": "武汉东湖",
+    "surface": "绿道（公开总里程）",
+    "source_kind": "published",
+    "source_url": "https://fgw.wuhan.gov.cn/xwzx/mtgz/202001/t20200115_862157.html",
+    "source_references": [
+      "https://www.whdonghu.gov.cn/ztzl_6323/wlzl/202601/t20260122_2716447.shtml"
+    ],
+    "weather_point": {
+      "latitude": 30.539828,
+      "longitude": 114.405643,
+      "timezone": "Asia/Shanghai"
+    },
+    "landmarks": [
+      "松鸽坪",
+      "太渔桥"
+    ],
+    "nodes": [
+      {
+        "name": "喻家山"
+      },
+      {
+        "name": "青王路"
+      }
+    ],
+    "segments": [
+      {
+        "start_index": 0,
+        "end_index": 1,
+        "distance_meters": 26220
+      }
+    ]
+  },
+  {
+    "id": "east-lake-moshan",
+    "name": "东湖绿道磨山道",
+    "region": "武汉东湖",
+    "surface": "绿道（公开总里程）",
+    "source_kind": "published",
+    "source_url": "https://fgw.wuhan.gov.cn/xwzx/mtgz/202001/t20200115_862157.html",
+    "source_references": [
+      "https://www.whdonghu.gov.cn/ztzl_6323/wlzl/202601/t20260122_2716447.shtml"
+    ],
+    "weather_point": {
+      "latitude": 30.539828,
+      "longitude": 114.405643,
+      "timezone": "Asia/Shanghai"
+    },
+    "landmarks": [],
+    "nodes": [
+      {
+        "name": "磨山景区环线"
+      },
+      {
+        "name": "返回磨山景区环线起点"
+      }
+    ],
+    "segments": [
+      {
+        "start_index": 0,
+        "end_index": 1,
+        "distance_meters": 5800
+      }
+    ]
   }
 ]

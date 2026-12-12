@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException
 
 from app.schemas import ItineraryUpdate, Plan, PlanRequest, SavedItinerary, SavedPreviewRequest
 from app.services import itinerary
+from app.schemas_map import RouteMap
 from .dependencies import Database
 
 router = APIRouter(prefix="/api/itineraries", tags=["itineraries"])
@@ -26,6 +27,14 @@ def list_saved(session: Database) -> list[SavedItinerary]:
 def get(itinerary_id: str, session: Database) -> SavedItinerary:
     try:
         return itinerary.get(session, itinerary_id)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+
+
+@router.get("/{itinerary_id}/map")
+def get_saved_map(itinerary_id: str, session: Database) -> RouteMap:
+    try:
+        return RouteMap.from_route(itinerary.get_route_snapshot(session, itinerary_id))
     except LookupError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
 

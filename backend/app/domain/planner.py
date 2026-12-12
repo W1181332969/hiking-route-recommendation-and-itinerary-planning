@@ -5,7 +5,7 @@ from datetime import date
 from math import ceil
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .route import Route, Text
 
@@ -19,6 +19,13 @@ class Preferences(BaseModel):
     unit: Literal["hours", "km"]
     limit: float = Field(gt=0, allow_inf_nan=False)
     novice: bool = True
+
+    @model_validator(mode="after")
+    def validate_limit(self) -> "Preferences":
+        max_limit = 24 if self.unit == "hours" else 100
+        if not 0.5 <= self.limit <= max_limit:
+            raise ValueError("每日上限须在 0.5–24 小时或 0.5–100 公里之间。")
+        return self
 
 
 @dataclass(frozen=True)

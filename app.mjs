@@ -1,5 +1,6 @@
 import { capacity, equipment, isCalendarDate, modeLabel } from './equipment.mjs';
 import { getSaved, listSaved, previewPlan, recommendRoutes, savePlan, updateSaved } from './api.mjs';
+import { closeRouteMap, openRouteMap, routeMapMarkup } from './route-map.mjs';
 import { loadForecast, planDates, sunProtection } from './forecast.mjs';
 
 const $ = (selector) => document.querySelector(selector);
@@ -25,6 +26,7 @@ const localDate = (date) => {
 };
 const ascentLabel = (value) => value === null ? '累计爬升待核实' : `累计爬升 ${value} 米`;
 const brief = (day) => `${day.km} 公里 · ${ascentLabel(day.ascent)} · 约 ${minutes(day.minutes)}`;
+const sourceLabel = { demo: '模拟数据', published: '官方公开里程', osm: 'OSM 路网轨迹' };
 const forecastKey = (plan) => [plan.route.id, plan.preferences.date, plan.preferences.days].join('/');
 
 function weatherFor(plan) {
@@ -49,7 +51,7 @@ async function refreshForecast(plan) {
   const content = $('#trip-view');
   const restoreRefreshFocus = document.activeElement?.id === 'refresh-weather';
   $('#trip-weather-signal').innerHTML = weatherSignal(page.plan);
-  if (page.view !== 'itinerary') content.innerHTML = tripContent(page.plan, page.view);
+  if (['weather', 'equipment'].includes(page.view)) content.innerHTML = tripContent(page.plan, page.view);
   if (restoreRefreshFocus) $('#refresh-weather')?.focus({ preventScroll: true });
 }
 
@@ -71,8 +73,8 @@ async function renderCandidates(data, signal) {
   }
   output.innerHTML = suggestions.length ? `<p class="subtext">找到 ${suggestions.length} 条符合每日上限的路线</p><div class="cards">${suggestions.map((plan, index) => `
     <article class="candidate"><div><h3>${esc(plan.route.name)}</h3><p>${plan.km} 公里 · ${ascentLabel(plan.ascent)} · 单日最长约 ${minutes(plan.maxMinutes)}</p>
-    <p class="hint">${esc(plan.route.surface)}${plan.completed ? ' · 已走过，排序已调低' : ''}</p></div>
-    <div class="candidate-actions"><button data-route="${index}" type="button">查看行程</button><button data-route="${index}" data-view="equipment" type="button">装备清单</button></div></article>`).join('')}</div>`
+    <p class="hint">${esc(plan.route.surface)} · ${sourceLabel[plan.route.sourceKind]}${plan.completed ? ' · 已走过，排序已调低' : ''}</p></div>
+    <div class="candidate-actions"><button data-route="${index}" type="button">查看行程</button><button data-route="${index}" data-view="map" type="button">路线地图</button><button data-route="${index}" data-view="equipment" type="button">装备清单</button></div></article>`).join('')}</div>`
     : `<p class="empty">没有能同时满足天数、每日上限及逐晚过夜条件的路线。可以改选天数或徒步方式，或调整每日上限。</p>`;
 }
 
@@ -109,6 +111,7 @@ function validateDate() {
 }
 
 function showPage(destination) {
+  closeRouteMap();
   screenRequest?.abort();
   screenRequest = new AbortController();
   page = destination;
@@ -122,6 +125,7 @@ function showPage(destination) {
   if (page.screen === 'saved') void refreshArchive(screenRequest.signal);
   for (const name of Object.keys(screens)) $(`#${name}-screen`).hidden = name !== page.screen;
   window.scrollTo(0, 0);
+  if (page.screen === 'trip' && page.view === 'map') void openRouteMap(page.plan, page.saved?.id);
   $(`#${screens[page.screen]}`).focus({ preventScroll: true });
 }
 
@@ -137,6 +141,7 @@ function updatePlan(plan, changes = {}) {
   page = { ...page, plan, ...changes };
   window.history.replaceState({ hikingApiPage: page }, '');
   renderPlan();
+  if (page.view === 'map') void openRouteMap(page.plan, page.saved?.id);
 }
 
 function dailyRows(plan) {
@@ -179,6 +184,7 @@ function weatherContent(plan) {
 function tripContent(plan, view) {
   const { preferences, route } = plan;
   if (view === 'weather') return weatherContent(plan);
+  if (view === 'map') return routeMapMarkup(plan);
   if (view === 'itinerary') return `
     ${preferences.novice ? '<p class="callout">新手提示：爬升和碎石路段会增加用时。估时包含休息。</p>' : ''}
     ${plan.ascent === null ? '<p class="hint">累计爬升待核实，用时先按里程估算。</p>' : ''}
@@ -197,6 +203,7 @@ function tripContent(plan, view) {
 }
 
 function renderPlan() {
+  closeRouteMap();
   const { plan, view } = page;
   const { preferences, route } = plan;
   const saved = Boolean(page.saved && !page.campChanges.length);
@@ -206,6 +213,7 @@ function renderPlan() {
     <div id="trip-weather-signal" role="status">${weatherSignal(plan)}</div>
     <div class="detail-nav" role="group" aria-label="路线详情">
       <button type="button" id="view-itinerary" data-action="view" data-view="itinerary" aria-pressed="${view === 'itinerary'}">逐日行程</button>
+      <button type="button" id="view-map" data-action="view" data-view="map" aria-pressed="${view === 'map'}">路线地图</button>
       <button type="button" id="view-equipment" data-action="view" data-view="equipment" aria-pressed="${view === 'equipment'}">装备清单</button>
       <button type="button" id="view-weather" data-action="view" data-view="weather" aria-pressed="${view === 'weather'}">天气与风险</button>
     </div>

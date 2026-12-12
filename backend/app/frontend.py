@@ -13,8 +13,11 @@ def frontend_router(frontend: Path) -> APIRouter:
     def index():
         return FileResponse(frontend / "index.template.html", media_type="text/html")
 
-    for filename in ("styles.css", "app.mjs", "api.mjs", "equipment.mjs", "forecast.mjs"):
+    for filename in ("styles.css", "app.mjs", "api.mjs", "equipment.mjs", "forecast.mjs", "route-map.mjs"):
         router.add_api_route(f"/{filename}", _static_file(frontend / filename), methods=["GET"])
+    for filename in ("leaflet.js", "leaflet.css"):
+        path = frontend / "vendor" / "leaflet" / filename
+        router.add_api_route(f"/vendor/leaflet/{filename}", _static_file(path), methods=["GET"])
     return router
 
 

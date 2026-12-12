@@ -2,7 +2,7 @@ async function request(path, { method = 'GET', body, signal } = {}) {
   try {
     const response = await fetch('/api' + path, {
       method,
-      signal,
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(8000)]) : AbortSignal.timeout(8000),
       headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -13,6 +13,7 @@ async function request(path, { method = 'GET', body, signal } = {}) {
     }
     return await response.json();
   } catch (error) {
+    if (error.name === 'TimeoutError') throw new Error('后端响应超时，请稍后重试。');
     if (error instanceof TypeError) throw new Error('无法连接后端，请确认本地服务正在运行。');
     throw error;
   }
@@ -81,4 +82,9 @@ export async function getSaved(id) {
 
 export async function listSaved(signal) {
   return (await request('/itineraries', { signal })).map(savedView);
+}
+
+export function getRouteMap(routeId, savedId, signal) {
+  const path = savedId ? pathFor(savedId) : '/routes/' + encodeURIComponent(routeId);
+  return request(path + '/map', { signal });
 }
