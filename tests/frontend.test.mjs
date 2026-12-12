@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import { dayView, getRouteMaps, planView, recommendRoutes } from '../api.mjs';
 import { estimateLabel, paginateCandidates } from '../candidates.mjs';
-import { isCalendarDate } from '../equipment.mjs';
+import { equipment, isCalendarDate } from '../equipment.mjs';
 
 const day = {
   start_index: 0, end_index: 2, start: '入口', end: '出口', distance_meters: 3250,
@@ -18,6 +18,24 @@ const plan = {
   total_distance_meters: 3250, estimated_without_full_ascent: true, peak_minutes: 75,
   completed_before: false, time_limit_unconfirmed: true,
 };
+
+test('equipment follows planned overnight stops and cites the forecast day and readings', () => {
+  const days = [{ rough: false, night: '乐游苑' }, { rough: true, night: null }];
+  const preferences = { mode: 'light', date: '2028-02-29', days: 2 };
+  const forecasts = [null, { rain: true, low: 4, uv: 5 }];
+  const light = equipment({ preferences, trail: days }, forecasts);
+  assert.match(light.required.find(([name]) => name === '住宿预订与入住信息')[2], /乐游苑/);
+  assert.match(light.required.find(([name]) => name === '防雨外层')[2], /第 2 天（2028-03-01）/);
+  assert.match(light.required.find(([name]) => name === '行进抓绒与休息保暖层')[2], /4°C/);
+  assert.match(light.required.find(([name]) => name === '防晒用品')[2], /指数 5/);
+  assert.match(light.optional.find(([name]) => name === '登山杖')[2], /第 2 天/);
+  assert.ok(!light.required.some(([name]) => name.includes('帐篷')));
+  const heavy = { ...preferences, mode: 'heavy' };
+  assert.ok(equipment({ preferences: heavy, trail: [{ night: '营地'}, { night: null }] })
+    .required.some(([name]) => name.includes('帐篷')));
+  assert.ok(!equipment({ preferences: { ...heavy, days: 1 }, trail: [{ night: null }] })
+    .required.some(([name]) => name.includes('帐篷')));
+});
 
 test('day mapping preserves missing ascent and converts metres to kilometres', () => {
   assert.deepEqual(dayView(day), {

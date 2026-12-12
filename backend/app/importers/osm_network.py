@@ -173,7 +173,8 @@ def load_network_routes(path: Path, manifest: Path) -> list[Route]:
         for index, (start, end) in enumerate(zip(selection.waypoints, selection.waypoints[1:])):
             edges = network.path(start.osm_node_id, end.osm_node_id)
             ways.extend(edge.way_id for edge in edges)
-            points = [network.points[start.osm_node_id], *(network.points[edge.target] for edge in edges)]
+            node_ids = [start.osm_node_id, *(edge.target for edge in edges)]
+            points = [network.points[node] for node in node_ids]
             segments.append(RouteSegment(
                 start_index=index,
                 end_index=index + 1,
@@ -181,6 +182,7 @@ def load_network_routes(path: Path, manifest: Path) -> list[Route]:
                 rough=any(edge.rough for edge in edges),
                 reference_minutes=selection.reference_minutes,
                 geometry=points,
+                osm_node_ids=node_ids,
             ))
         nodes = [
             RouteNode(name=waypoint.name, point=network.points[waypoint.osm_node_id], overnight=waypoint.overnight)

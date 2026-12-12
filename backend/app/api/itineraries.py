@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException
 
-from app.schemas import ItineraryUpdate, Plan, PlanRequest, SavedItinerary, SavedPreviewRequest
+from app.schemas import ItineraryUpdate, Plan, PlanRequest, SavedItinerary, SavedPreviewRequest, SavedRerouteRequest
 from app.services import itinerary
 from app.schemas_map import RouteMap
 from .dependencies import Database
@@ -61,3 +61,15 @@ def update(itinerary_id: str, request: ItineraryUpdate, session: Database) -> Sa
         raise HTTPException(status_code=409, detail=str(error)) from error
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+@router.post("/{itinerary_id}/reroute")
+def preview_reroute(itinerary_id: str, request: SavedRerouteRequest, session: Database) -> list[Plan]:
+    try:
+        return itinerary.preview_reroute(session, itinerary_id, request.revision, request.section)
+    except LookupError as error:
+        raise HTTPException(404, detail=str(error)) from error
+    except itinerary.ItineraryConflict as error:
+        raise HTTPException(409, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(422, detail=str(error)) from error

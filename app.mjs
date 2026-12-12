@@ -245,7 +245,7 @@ function showPage(destination) {
   if (page.screen === 'saved') void refreshArchive(screenRequest.signal);
   for (const name of Object.keys(screens)) $(`#${name}-screen`).hidden = name !== page.screen;
   window.scrollTo(0, 0);
-  if (page.screen === 'trip' && page.view === 'map') void openRouteMap(page.plan, page.saved?.id);
+  if (page.screen === 'trip' && page.view === 'map') openTripMap();
   $(`#${screens[page.screen]}`).focus({ preventScroll: true });
 }
 
@@ -260,8 +260,28 @@ function navigate(destination) {
 function updatePlan(plan, changes = {}) {
   page = { ...page, plan, ...changes };
   window.history.replaceState({ hikingApiPage: page }, '');
+  if (plan.route.weatherPoint && forecastRequest?.key !== forecastKey(plan)) void refreshForecast(plan);
   renderPlan();
-  if (page.view === 'map') void openRouteMap(page.plan, page.saved?.id);
+  if (page.view === 'map') openTripMap();
+}
+
+function openTripMap() {
+  const current = page;
+  void openRouteMap(current.plan, current.saved, async (alternative, section) => {
+    if (page !== current || busyPage === current) return;
+    busyPage = current;
+    try {
+      const saved = current.saved
+        ? await updateSaved(current.saved, { replacement: { route_id: alternative.route.id, section } })
+        : undefined;
+      if (page !== current) return;
+      updatePlan(saved?.plan ?? alternative, { saved, campChanges: [] });
+      $('#action-note').textContent = saved ? '已替换路线并更新行程存档。' : '已采用替代路线，可以保存行程。';
+      $('#trip-heading').focus({ preventScroll: true });
+    } finally {
+      if (busyPage === current) busyPage = undefined;
+    }
+  });
 }
 
 function dailyRows(plan) {
@@ -319,7 +339,7 @@ function tripContent(plan, view) {
   const gear = equipment(plan, rows);
   const gearRows = (items) => items.map(([name, amount, why]) => `<li><strong>${esc(name)} · ${esc(amount)}</strong><span>${esc(why)}</span></li>`).join('');
   return `<h2>装备推荐清单</h2>
-    <div class="capacity"><div><h3>建议背包容量</h3><p>按${modeLabel(preferences.mode)}、${preferences.days} 天估算</p></div><strong>${minimum}–${maximum} <small>升</small></strong></div>
+    <div class="capacity"><div><h3>建议背包容量</h3><p>按${modeLabel(preferences.mode)}、${preferences.days} 天查经验区间，实际容量按装备体积调整。</p></div><strong>${minimum}–${maximum} <small>升</small></strong></div>
     <p class="subtext">${esc(status ?? '暂无天气资料。')}${rows.filter(Boolean).length < plan.trail.length ? ' 天气相关装备仍需按实际预报补充。' : ''}</p>
     <div class="gear"><div><h3>必需品</h3><ul>${gearRows(gear.required)}</ul></div><div><h3>非必需品</h3><ul>${gearRows(gear.optional)}</ul></div></div>`;
 }

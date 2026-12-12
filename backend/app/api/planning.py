@@ -3,8 +3,8 @@ from fastapi import APIRouter, HTTPException
 from app.domain.planner import Preferences
 from app.domain.route import RouteId
 from app.persistence.repositories import RouteRepository
-from app.schemas import EndpointAvailability, Plan, PlanRequest
-from app.services import recommendation
+from app.schemas import EndpointAvailability, Plan, PlanRequest, RerouteRequest
+from app.services import recommendation, reroute
 from .dependencies import Database
 
 router = APIRouter(prefix="/api", tags=["planning"])
@@ -46,3 +46,14 @@ def preview(request: PlanRequest, session: Database) -> Plan:
         raise HTTPException(status_code=404, detail=str(error)) from error
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+@router.post("/plans/reroute")
+def reroute_plan(request: RerouteRequest, session: Database) -> list[Plan]:
+    route = RouteRepository(session).get(request.route_id)
+    if route is None:
+        raise HTTPException(404, "路线不存在。")
+    try:
+        return [plan for _, plan in reroute.choices(session, route, request.preferences, request.section)]
+    except ValueError as error:
+        raise HTTPException(422, detail=str(error)) from error

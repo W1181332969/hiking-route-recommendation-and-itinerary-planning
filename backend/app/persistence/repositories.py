@@ -17,7 +17,7 @@ def route_data(row: RouteRow, *, include_geometry: bool = True) -> Route:
             for node in row.nodes
         ],
         "segments": [
-            segment.details if include_geometry else {**segment.details, "geometry": []}
+            segment.details if include_geometry else {**segment.details, "geometry": [], "osm_node_ids": []}
             for segment in row.segments
         ],
     })

@@ -1,4 +1,5 @@
 import { getRouteMap, getRouteMaps } from './api.mjs';
+import { mountReroute, rerouteMarkup } from './reroute-map.mjs';
 
 const colors = ['#186cc9', '#c84e26', '#117b64', '#8246b2', '#9c6614', '#087f99', '#a43c6c'];
 const attribution = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
@@ -17,7 +18,8 @@ export function routeMapMarkup(plan) {
       </select></label>
     </div>
     <div id="route-map" class="route-map" role="region" aria-label="徒步路线地图" hidden></div>
-    <ul id="route-map-legend" class="map-legend" aria-label="路线图例"></ul>`;
+    <ul id="route-map-legend" class="map-legend" aria-label="路线图例"></ul>
+    ${rerouteMarkup}`;
 }
 
 export function closeRouteMap() {
@@ -42,7 +44,7 @@ function marker(layer, point, label, text) {
   L.marker(coordinates(point), { icon, title: text, alt: text }).bindPopup(popup).addTo(layer);
 }
 
-function drawRoute(map, legend, plan, data, selection) {
+function drawRoute(map, legend, plan, data, selection, onSectionClick) {
   const overlay = L.layerGroup().addTo(map);
   const bounds = L.latLngBounds();
   const first = selection === '' ? 0 : Number(selection);
@@ -56,12 +58,16 @@ function drawRoute(map, legend, plan, data, selection) {
   for (let index = first; index < end; index++) {
     const day = plan.trail[index];
     const color = colors[index];
-    const tracks = data.segments.slice(day.from, day.to).filter((segment) => segment.length >= 2);
-    for (const track of tracks) {
+    let hasTrack = false;
+    for (let segmentIndex = day.from; segmentIndex < day.to; segmentIndex++) {
+      const track = data.segments[segmentIndex] ?? [];
+      if (track.length < 2) continue;
+      hasTrack = true;
       const line = L.polyline(track.map(coordinates), { color, weight: 5, opacity: 0.92 }).addTo(overlay);
+      if (onSectionClick) line.on('click', (event) => onSectionClick(segmentIndex, event));
       bounds.extend(line.getBounds());
     }
-    if (tracks.length) {
+    if (hasTrack) {
       const row = document.createElement('li');
       const sample = document.createElement('span');
       sample.style.backgroundColor = color;
@@ -86,7 +92,7 @@ function drawRoute(map, legend, plan, data, selection) {
   return overlay;
 }
 
-export async function openRouteMap(plan, savedId) {
+export async function openRouteMap(plan, saved, onAdopt) {
   closeRouteMap();
   const status = document.querySelector('#route-map-status');
   const element = document.querySelector('#route-map');
@@ -95,7 +101,7 @@ export async function openRouteMap(plan, savedId) {
   const state = { controller };
   active = state;
   try {
-    const data = await getRouteMap(plan.route.id, savedId, controller.signal);
+    const data = await getRouteMap(plan.route.id, saved?.id, controller.signal);
     if (active !== state) return;
     const hasTrack = data.segments.some((segment) => segment.length >= 2);
     if (!hasTrack && !data.nodes.some(({ point }) => point)) {
@@ -113,10 +119,11 @@ export async function openRouteMap(plan, savedId) {
     state.map = map;
     document.querySelector('#route-map-controls').hidden = !hasTrack;
     const legend = document.querySelector('#route-map-legend');
-    let overlay = drawRoute(map, legend, plan, data, picker.value);
+    const onSectionClick = mountReroute(map, plan, saved, data, controller.signal, onAdopt);
+    let overlay = drawRoute(map, legend, plan, data, picker.value, onSectionClick);
     picker.addEventListener('change', () => {
       overlay.remove();
-      overlay = drawRoute(map, legend, plan, data, picker.value);
+      overlay = drawRoute(map, legend, plan, data, picker.value, onSectionClick);
     }, { signal: controller.signal });
   } catch (error) {
     if (active === state) {

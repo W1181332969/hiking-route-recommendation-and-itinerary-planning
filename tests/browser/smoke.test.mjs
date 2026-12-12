@@ -99,6 +99,47 @@ test('region startup recovers and route categories request maps in batches', { t
     await page.getByRole('button', { name: '天气与风险', exact: true }).click();
     await page.getByText('天气查询失败', { exact: false }).waitFor();
     assert.equal(await page.getByText('模拟天气', { exact: false }).count(), 0);
+
+    await page.getByRole('button', { name: '保存行程', exact: true }).click();
+    await page.getByRole('button', { name: '已保存', exact: true }).waitFor();
+    await page.getByRole('button', { name: '路线地图', exact: true }).click();
+    await page.getByRole('button', { name: '避开路段', exact: true }).click();
+    const routeLine = page.locator('#route-map path.leaflet-interactive').first();
+    await routeLine.evaluate((line) => {
+      const point = line.getPointAtLength(line.getTotalLength() * 0.45).matrixTransform(line.getScreenCTM());
+      line.dispatchEvent(new MouseEvent('click', {
+        bubbles: true, clientX: point.x, clientY: point.y,
+      }));
+    });
+    await page.getByText('已标记距起点', { exact: false }).waitFor();
+    await page.getByLabel('需要避开的路段').selectOption('14');
+    await page.getByRole('button', { name: '重新规划', exact: true }).click();
+    await page.getByText('找到 1 条满足原出行条件', { exact: false }).waitFor();
+    await page.getByText('绿色为替代路线', { exact: false }).waitFor();
+    assert.equal(await page.locator('#route-map path[stroke="#ac241e"]').count(), 1);
+    assert.equal(await page.locator('#route-map path[stroke="#137959"]').count(), 1);
+
+    await page.getByText('提交路况反馈', { exact: true }).click();
+    await page.getByLabel('情况说明（可选）').fill('测试路段施工');
+    await page.getByRole('button', { name: '提交反馈', exact: true }).click();
+    await page.getByText('反馈已保存，待核实', { exact: false }).waitFor();
+
+    await page.getByRole('button', { name: '采用这条路线', exact: true }).click();
+    await page.getByText('已替换路线并更新行程存档', { exact: false }).waitFor();
+    await page.reload();
+    await page.getByRole('heading', { name: /备选 1/ }).waitFor();
+    await page.getByRole('button', { name: '我的行程', exact: true }).click();
+    await page.locator('#history').getByText(/备选 1/).waitFor();
+
+    await page.getByRole('button', { name: '徒步行程规划', exact: false }).click();
+    await region.selectOption('武汉东湖');
+    await page.locator('input[name="days"]').fill('2');
+    await page.locator('select[name="unit"]').selectOption('km');
+    await page.locator('input[name="limit"]').fill('8');
+    await page.getByRole('button', { name: '推荐路线' }).click();
+    await page.getByRole('button', { name: '装备清单', exact: true }).first().click();
+    await page.getByText('住宿预订与入住信息', { exact: false }).waitFor();
+    await page.getByText('首晚安排在', { exact: false }).waitFor();
   } finally {
     await browser?.close();
     if (child.exitCode === null && child.pid) {

@@ -133,3 +133,8 @@ details button { margin-top: 5px; }
 .candidate-filters { display: flex; flex-wrap: wrap; gap: 10px 16px; }
 .candidate-filters > label { flex: 1 1 12rem; }
 #candidate-map-view { margin-bottom: 16px; }
+.route-adjustment { margin: 12px 0 20px; }
+.route-adjustment label { display: block; margin-top: 8px; }
+.route-adjustment select, .route-adjustment textarea { width: 100%; }
+.route-adjustment #run-reroute, .route-adjustment details { margin-top: 10px; }
+.route-adjustment #reroute-result { padding: 10px 12px; background: #edf4ee; border-radius: 8px; }

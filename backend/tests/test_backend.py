@@ -1,4 +1,6 @@
 
+from uuid import uuid4
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
@@ -308,6 +310,59 @@ def test_jiangxia_endpoint_coverage_and_mapped_alternatives(client):
     assert all(len(points) >= 2 for points in geometries)
     assert len({str(points) for points in geometries}) == 3
     assert all(plan["route"]["weather_point"] and plan["days"][0]["ascent_meters"] > 0 for plan in plans)
+
+
+def test_avoidance_removes_shared_edges_and_replaces_saved_trip(client, database):
+    from app.persistence.models import RouteFeedbackRow
+    from app.services.track_sections import edges
+
+    original = "od-bafen-east-bafen-ridge-1"
+    replacement = "od-bafen-east-bafen-ridge-2"
+    shared = "od-bafen-east-bafen-ridge-3"
+    preferences = dict(PREFERENCES, region="武汉江夏三山", mode="light", days=1, limit=5)
+    track = client.get(f"/api/routes/{original}/map").json()
+    section = dict(track_version=track["track_version"], segment_index=0, start_edge=38, end_edge=39)
+    request = dict(route_id=original, preferences=preferences, section=section)
+    result = client.post("/api/plans/reroute", json=request)
+    assert result.status_code == 200
+    assert [plan["route_id"] for plan in result.json()] == [replacement]
+    assert client.post("/api/plans/reroute", json=dict(request, preferences=dict(preferences, limit=2))).json() == []
+    assert client.post("/api/plans/reroute", json=dict(request, section=dict(section, end_edge=999))).status_code == 422
+    assert client.post("/api/plans/reroute", json=dict(request, section=dict(section, track_version="f" * 64))).status_code == 422
+    assert edges((13, 14, 17)) == edges((17, 14, 13))
+
+    saved = client.post("/api/itineraries", json={"route_id": original, "preferences": preferences}).json()
+    path = "/api/itineraries/" + saved["id"]
+    assert client.get(path + "/map").json()["track_version"] == track["track_version"]
+    existing = client.post(path + "/reroute", json=dict(revision=saved["revision"], section=section))
+    assert existing.json() == result.json()
+    invalid = dict(revision=saved["revision"], replacement=dict(route_id=shared, section=section))
+    assert client.patch(path, json=invalid).status_code == 422
+    assert client.get(path).json() == saved
+
+    report = dict(request_id=str(uuid4()), route_id=original, itinerary_id=saved["id"],
+                  section=section, kind="closure", note="从入口起的这段施工")
+    receipt = client.post("/api/route-feedback", json=report)
+    assert receipt.status_code == 201
+    assert receipt.json()["status"] == "pending"
+
+    valid = dict(revision=saved["revision"], replacement=dict(route_id=replacement, section=section))
+    accepted = client.patch(path, json=valid)
+    assert accepted.status_code == 200
+    assert accepted.json()["revision"] == saved["revision"] + 1
+    assert accepted.json()["plan"]["route_id"] == replacement
+    assert client.get(path).json() == accepted.json()
+    assert client.patch(path, json=valid).status_code == 409
+    assert client.post("/api/route-feedback", json=report).json() == receipt.json()
+    assert client.post("/api/route-feedback", json=dict(report, kind="other")).status_code == 422
+    engine = database_engine(database)
+    try:
+        with Session(engine) as session:
+            row = session.get(RouteFeedbackRow, receipt.json()["id"])
+            assert row.details["geometry"] == track["segments"][0][38:40]
+            assert len(row.details["osm_node_ids"]) == 2
+    finally:
+        engine.dispose()
 
 
 def test_regions_and_wudang_same_endpoint_routes(client):

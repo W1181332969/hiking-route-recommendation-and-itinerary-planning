@@ -126,7 +126,8 @@ def load_alternatives(path: Path, manifest: Path) -> list[Route]:
             continue
         for index, steps in enumerate(options, 1):
             ways = list(dict.fromkeys(edge.way_id for edge in steps))
-            points = [network.points[start.osm_node_id], *(network.points[edge.target] for edge in steps)]
+            node_ids = [start.osm_node_id, *(edge.target for edge in steps)]
+            points = [network.points[node] for node in node_ids]
             routes.append(Route(
                 id=f"od-{start.id}-{end.id}-{index}",
                 name=f"{start.name} → {end.name} · {'最短方案' if index == 1 else f'备选 {index - 1}'}",
@@ -142,7 +143,7 @@ def load_alternatives(path: Path, manifest: Path) -> list[Route]:
                 nodes=[RouteNode(name=start.name, point=points[0]), RouteNode(name=end.name, point=points[-1])],
                 segments=[RouteSegment(
                     start_index=0, end_index=1, distance_meters=round(distance(steps)),
-                    rough=any(edge.rough for edge in steps), geometry=points,
+                    rough=any(edge.rough for edge in steps), geometry=points, osm_node_ids=node_ids,
                 )],
             ))
     return routes

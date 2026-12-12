@@ -1,4 +1,6 @@
+from datetime import datetime
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
 
@@ -77,16 +79,57 @@ class SavedPreviewRequest(Input):
     camp_changes: list[CampChange] = Field(min_length=1, max_length=50)
 
 
+class TrackSection(Input):
+    track_version: str = Field(pattern=r"^[a-f0-9]{64}$")
+    segment_index: int = Field(ge=0)
+    start_edge: int = Field(ge=0)
+    end_edge: int = Field(gt=0)
+
+
+class RerouteRequest(Input):
+    route_id: RouteId
+    preferences: Preferences
+    section: TrackSection
+
+
+class SavedRerouteRequest(Input):
+    revision: int = Field(ge=1)
+    section: TrackSection
+
+
+class RouteReplacement(Input):
+    route_id: RouteId
+    section: TrackSection
+
+
+class RouteFeedbackRequest(Input):
+    request_id: UUID
+    route_id: RouteId
+    itinerary_id: str | None = Field(None, pattern=r"^[a-f0-9]{32}$")
+    section: TrackSection
+    kind: Literal["closure", "construction", "track_error", "other"]
+    note: str = Field(default="", max_length=500)
+
+
+class RouteFeedbackReceipt(BaseModel):
+    id: str
+    status: Literal["pending"]
+    created_at: datetime
+
+
 class ItineraryUpdate(Input):
     revision: int = Field(ge=1)
     camp_change: CampChange | None = None
     camp_changes: list[CampChange] = Field(default_factory=list, max_length=50)
     completed: bool | None = None
+    replacement: RouteReplacement | None = None
 
     @model_validator(mode="after")
     def has_changes(self) -> "ItineraryUpdate":
         if self.camp_change is not None and self.camp_changes:
             raise ValueError("请选择一种营地调整提交方式。")
-        if self.camp_change is None and not self.camp_changes and self.completed is None:
+        if self.replacement is not None and (self.camp_change is not None or self.camp_changes or self.completed is not None):
+            raise ValueError("请单独提交替代路线。")
+        if self.camp_change is None and not self.camp_changes and self.completed is None and self.replacement is None:
             raise ValueError("至少提供一项要更新的内容。")
         return self

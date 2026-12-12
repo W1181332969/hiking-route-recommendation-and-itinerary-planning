@@ -63,3 +63,12 @@ class ItineraryRow(Base):
     route_snapshot: Mapped[dict] = mapped_column(JSON)
     plan: Mapped[dict] = mapped_column(JSON)
     __mapper_args__ = {"version_id_col": revision}
+
+
+class RouteFeedbackRow(Base):
+    __tablename__ = "route_feedback"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    created_at: Mapped[str] = mapped_column(String(40))
+    status: Mapped[str] = mapped_column(String(16))
+    details: Mapped[dict] = mapped_column(JSON)

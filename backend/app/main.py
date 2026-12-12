@@ -6,7 +6,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 
-from app.api import itineraries, planning, regions, routes
+from app.api import feedback, itineraries, planning, regions, routes
 from app.config import BACKEND_DIR, Settings
 from app.importers.curated import load_curated
 from app.frontend import frontend_router
@@ -45,7 +45,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(503, "数据库暂不可用。") from error
         return {"status": "ok", "database": "ready"}
 
-    for router in (regions.router, routes.router, planning.router, itineraries.router):
+    for router in (regions.router, routes.router, planning.router, itineraries.router, feedback.router):
         application.include_router(router)
     if settings.frontend and (settings.frontend / "index.template.html").is_file():
         application.include_router(frontend_router(settings.frontend))

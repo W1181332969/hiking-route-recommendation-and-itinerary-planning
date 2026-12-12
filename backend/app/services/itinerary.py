@@ -7,7 +7,8 @@ from sqlalchemy.orm.exc import StaleDataError
 from app.domain.planner import ItineraryPlanner
 from app.domain.route import Route
 from app.persistence.models import ItineraryRow
-from app.schemas import CampChange, ItineraryUpdate, Plan, PlanRequest, SavedItinerary
+from app.schemas import CampChange, ItineraryUpdate, Plan, PlanRequest, SavedItinerary, TrackSection
+from . import reroute
 from .recommendation import describe, preview
 
 
@@ -57,6 +58,20 @@ def preview_saved(session: Session, itinerary_id: str, revision: int, changes: l
     return _adjust(row, changes)
 
 
+def _reroute(session: Session, row: ItineraryRow, section: TrackSection) -> list[tuple[Route, Plan]]:
+    if row.completed:
+        raise ValueError("已完成的行程保留原路线。")
+    route = Route.model_validate(row.route_snapshot)
+    return reroute.choices(session, route, _saved_plan(row).preferences, section)
+
+
+def preview_reroute(session: Session, itinerary_id: str, revision: int, section: TrackSection) -> list[Plan]:
+    row = _get(session, itinerary_id)
+    if row.revision != revision:
+        raise ItineraryConflict("行程已经更新，请重新读取。")
+    return [plan for _, plan in _reroute(session, row, section)]
+
+
 def _get(session: Session, itinerary_id: str) -> ItineraryRow:
     row = session.get(ItineraryRow, itinerary_id)
     if row is None:
@@ -95,6 +110,19 @@ def update(session: Session, itinerary_id: str, request: ItineraryUpdate) -> Sav
     row = _get(session, itinerary_id)
     if row.revision != request.revision:
         raise ItineraryConflict("行程已经更新，请重新读取。")
+    if request.replacement is not None:
+        replacement = request.replacement
+        match = next(
+            ((route, plan) for route, plan in _reroute(session, row, replacement.section)
+             if route.id == replacement.route_id),
+            None,
+        )
+        if match is None:
+            raise ValueError("这条替代路线不再满足避让条件，请重新规划。")
+        route, plan = match
+        row.route_id = route.id
+        row.route_snapshot = route.model_dump(mode="json")
+        row.plan = plan.model_dump(mode="json", exclude={"route"})
     changes = [request.camp_change] if request.camp_change is not None else request.camp_changes
     if changes:
         row.plan = _adjust(row, changes).model_dump(mode="json", exclude={"route"})

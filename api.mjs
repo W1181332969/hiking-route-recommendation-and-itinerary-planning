@@ -101,6 +101,20 @@ export async function previewPlan(plan, campChanges, saved) {
   return planView(data);
 }
 
+export async function findReplacementPlans(plan, saved, section, signal) {
+  const path = saved ? pathFor(saved.id) + '/reroute' : '/plans/reroute';
+  const body = saved ? { revision: saved.revision, section }
+    : { route_id: plan.route.id, preferences: plan.preferences, section };
+  return (await request(path, { method: 'POST', body, signal })).map(planView);
+}
+
+export function reportRouteSection(plan, saved, section, report, signal) {
+  return request('/route-feedback', {
+    method: 'POST', signal,
+    body: { ...report, route_id: plan.route.id, itinerary_id: saved?.id, section },
+  });
+}
+
 export async function savePlan(plan, campChanges, saved) {
   if (saved) return updateSaved(saved, { camp_changes: campChanges });
   return savedView(await submit('/itineraries', {

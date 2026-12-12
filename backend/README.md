@@ -58,6 +58,16 @@ uv run --locked python -m scripts.import_routes curated data/raw/east_lake_endpo
 
 当前生成文件在 `data/seeds/east_lake_endpoint_routes.json.gz`。其中 72 组有方向的组合各有 1–3 条方案，合计 204 条。最短方案是基于本次提取的路网和步行筛选条件计算的，距离不代表所有现场路况。起终点模式支持单日及预设节点，实时封路和任意地图点现场导航暂无支持。派生路网数据遵守 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)，© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)。
 
+### 路段避让与反馈
+
+避让使用轨迹上相邻的两个 OSM 节点来识别共用步道，同一段正走和反走使用相同的标识。已有 376 条起终点方案的节点和原轨迹校验值保存在 `data/endpoint_osm_nodes.json.gz`。旧数据库及旧行程只在轨迹精确匹配时读取这份索引。使用 OSM 路网导入的新路线会直接携带节点编号。
+
+```powershell
+uv run --locked --extra osm python -m scripts.build_route_node_catalog data/raw/hubei-latest.osm.pbf data/seeds data/endpoint_osm_nodes.json.gz
+```
+
+重算从原起终点的已有候选中排除所有经过指定路段的方案，再按原时间或距离上限验证。保存的行程在确认换线时会检查当前版本并重新验证替代方案。路况反馈存入 SQLite 的 `route_feedback` 表，记录待核实状态、提交时间、所选轨迹和 OSM 节点。
+
 ### 武当山和江夏三山
 
 `/api/regions` 根据路线库返回地区及是否有预设起终点。前端按选中的地区读取起终点，新增地区无需修改页面。有正式名称、适合在普通推荐中展示的起终点方案，可在 `endpoint_pair` 中设置 `list_in_region`。
@@ -95,8 +105,10 @@ uv run --locked --extra osm --extra elevation python -m scripts.build_elevation_
 | 地区清单 | `GET /api/regions` |
 | 起终点清单 | `GET /api/endpoint-pairs?region=十堰武当山` |
 | 预览换营地 | `POST /api/plans/preview` 或 `POST /api/itineraries/{id}/preview` |
+| 预览避让方案 | `POST /api/plans/reroute` 或 `POST /api/itineraries/{id}/reroute` |
+| 提交路况反馈 | `POST /api/route-feedback`，返回反馈编号和待核实状态 |
 | 保存与读取 | `POST /api/itineraries`、`GET /api/itineraries`、`GET /api/itineraries/{id}` |
-| 更新营地或完成状态 | `PATCH /api/itineraries/{id}`，提交当前 `revision` |
+| 更新营地、替换路线或标记完成 | `PATCH /api/itineraries/{id}`，提交当前 `revision` |
 | 路线资料 | `GET /api/routes` 返回摘要，`GET /api/routes/{id}` 返回完整资料。 |
 | 批量地图轨迹 | `GET /api/routes/maps?ids=路线A&ids=路线B`，一次最多 12 条。 |
 | 地图轨迹 | `GET /api/routes/{id}/map`、`GET /api/itineraries/{id}/map` |

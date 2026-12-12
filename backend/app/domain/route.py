@@ -51,6 +51,17 @@ class RouteSegment(RouteData):
     rough: bool = False
     reference_minutes: int | None = Field(None, gt=0)
     geometry: list[Point] = Field(default_factory=list)
+    osm_node_ids: list[int] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_osm_nodes(self) -> "RouteSegment":
+        if self.osm_node_ids and (
+            len(self.osm_node_ids) != len(self.geometry)
+            or any(node <= 0 for node in self.osm_node_ids)
+            or any(a == b for a, b in zip(self.osm_node_ids, self.osm_node_ids[1:]))
+        ):
+            raise ValueError("OSM 节点须逐个对应路线坐标，相邻节点须不同。")
+        return self
 
 
 class EndpointPair(RouteData):
