@@ -42,8 +42,12 @@ def test_standalone_api(database):
 
 def test_frontend_reads_new_routes_through_api(client, database):
     frontend = BACKEND_DIR.parent
-    assert client.get("/").content == (frontend / "index.template.html").read_bytes()
-    assert client.get("/app.mjs").content == (frontend / "app.mjs").read_bytes()
+    page = client.get("/")
+    script = client.get("/app.mjs")
+    assert page.content == (frontend / "index.template.html").read_bytes()
+    assert script.content == (frontend / "app.mjs").read_bytes()
+    assert page.headers["cache-control"] == script.headers["cache-control"] == "no-cache"
+    assert client.get("/api.mjs").headers["cache-control"] == "no-cache"
     route = load_curated(BACKEND_DIR / "data/seeds/east_lake_published.json")[0]
     new_route = route.model_copy(update={"id": "additional-east-lake"})
     engine = database_engine(database)

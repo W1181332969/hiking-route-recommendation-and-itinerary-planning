@@ -21,9 +21,13 @@
         <h2 id="settings-heading">出行条件</h2>
         <form id="preferences">
           <fieldset><legend>徒步方式</legend><div class="toggle"><label><input type="radio" name="mode" value="light" checked><span>轻装住宿</span></label><label><input type="radio" name="mode" value="heavy"><span>重装露营</span></label></div></fieldset>
-          <label>候选区域<select name="region" required disabled aria-describedby="region-note"><option value="">正在读取地区…</option></select></label>
+          <label>候选区域<select name="region" required disabled aria-describedby="region-note"><option value="">等待应用启动…</option></select></label>
           <p id="region-note" class="field-error" role="status"></p>
           <button type="button" id="retry-regions" hidden>重新加载地区</button>
+          <p id="startup-help" hidden>
+            <a href="http://127.0.0.1:8000/">打开本地 FastAPI 页面</a>
+            <button type="button" id="reload-app">刷新页面</button>
+          </p>
           <div><label>出发日期<input required type="date" name="date" aria-describedby="date-error"></label><p id="date-error" class="field-error" aria-live="polite"></p></div>
           <div class="form-row"><label>行程天数<input required type="number" name="days" min="1" max="7" step="1" value="3"></label><label>徒步经验<select name="experience"><option value="novice">新手</option><option value="regular">有经验</option></select></label></div>
           <div class="form-row"><label>每日上限<input required type="number" name="limit" min="0.5" max="24" step="0.5" value="5"></label><label>上限单位<select name="unit"><option value="hours">小时</option><option value="km">公里</option></select></label></div>
@@ -63,7 +67,28 @@
     <p class="demo-note">演示区域使用模拟资料。真实路线保留公开资料与地图路网来源，天气更新需要联网。地图路网 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>。</p>
   </main>
   <div id="print-sheet" aria-hidden="true"></div>
-  <script src="vendor/leaflet/leaflet.js"></script>
-  <script type="module" src="app.mjs"></script>
+  <script defer src="vendor/leaflet/leaflet.js"></script>
+  <script>
+    const regionOption = document.querySelector('[name="region"] option');
+    const startupNote = document.getElementById('region-note');
+    function showStartupError(message) {
+      regionOption.textContent = '地区未加载';
+      startupNote.textContent = message;
+      document.getElementById('startup-help').hidden = false;
+    }
+
+    document.getElementById('reload-app').addEventListener('click', () => location.reload());
+    if (location.protocol === 'file:') {
+      showStartupError('当前打开的是电脑上的页面文件。请先启动 FastAPI，再点下方链接进入项目。');
+    } else {
+      const startupTimer = setTimeout(() => {
+        showStartupError('应用脚本加载超时。请确认本地服务已启动，再刷新页面。');
+      }, 10000);
+      import('./app.mjs').catch((error) => {
+        showStartupError('应用脚本未能加载。如果刚更新代码，请重启 FastAPI 服务并刷新页面。');
+        console.error('应用启动失败', error);
+      }).finally(() => clearTimeout(startupTimer));
+    }
+  </script>
 </body>
 </html>

@@ -538,10 +538,14 @@ async function initialize() {
   const retry = $('#retry-regions');
   const note = $('#region-note');
   retry.hidden = true;
+  $('#startup-help').hidden = true;
+  region.disabled = submit.disabled = true;
+  fillOptions(region, [['', '正在读取地区…']]);
   note.textContent = '';
   try {
     const result = await loadRegions();
     if (!result.length) {
+      region.options[0].textContent = '暂无地区';
       note.textContent = '暂无地区数据，请导入路线后重试。';
       retry.hidden = false;
       return;
@@ -557,6 +561,7 @@ async function initialize() {
       window.history.replaceState({ hikingApiPage: page }, '');
     }
   } catch (error) {
+    region.options[0].textContent = '地区未加载';
     note.textContent = error.message;
     retry.hidden = false;
   }

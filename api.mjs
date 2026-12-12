@@ -1,21 +1,35 @@
-async function request(path, { method = 'GET', body, signal } = {}) {
+async function request(path, { method = 'GET', body, signal, notFoundMessage } = {}) {
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if (signal?.aborted) cancel();
+  else signal?.addEventListener('abort', cancel, { once: true });
+
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    cancel();
+  }, 8000);
   try {
     const response = await fetch('/api' + path, {
       method,
-      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(8000)]) : AbortSignal.timeout(8000),
+      signal: controller.signal,
       headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (!response.ok) {
+      if (response.status === 404 && notFoundMessage) throw new Error(notFoundMessage);
       const { detail } = await response.json().catch(() => ({}));
       if (response.status === 409) throw new Error('行程已在另一处更新，请从「我的行程」重新打开。');
       throw new Error(typeof detail === 'string' ? detail : '请求失败，请检查出行条件后重试。');
     }
     return await response.json();
   } catch (error) {
-    if (error.name === 'TimeoutError') throw new Error('后端响应超时，请稍后重试。');
+    if (timedOut) throw new Error('后端响应超时，请稍后重试。');
     if (error instanceof TypeError) throw new Error('无法连接后端，请确认本地服务正在运行。');
     throw error;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', cancel);
   }
 }
 
@@ -64,8 +78,16 @@ export async function recommendRoutes(preferences, signal, endpoints) {
   return (await request(path, { method: 'POST', body: preferences, signal })).map(planView);
 }
 
-export function loadRegions() {
-  return request('/regions');
+export async function loadRegions() {
+  const message = '当前地址没有可用的地区接口。请拉取最新版并重启 FastAPI，再通过它的地址打开。';
+  try {
+    const result = await request('/regions', { notFoundMessage: message });
+    if (!Array.isArray(result)) throw new Error(message);
+    return result;
+  } catch (error) {
+    if (error instanceof SyntaxError) throw new Error(message);
+    throw error;
+  }
 }
 
 export function loadEndpointPairs(region, signal) {

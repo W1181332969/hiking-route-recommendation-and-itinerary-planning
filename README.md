@@ -9,7 +9,7 @@ py -3 -m venv .venv
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-打开 [本地项目](http://127.0.0.1:8000/) 或 [接口文档](http://127.0.0.1:8000/docs)。根目录的 `index.html` 可以双击，里面有本地项目入口。
+打开 [本地项目](http://127.0.0.1:8000/) 或 [接口文档](http://127.0.0.1:8000/docs)。根目录的 `index.html` 可以双击，里面有本地项目入口。`index.template.html` 是服务端提供的页面模板。若地区没有加载成功，更新代码后请重启 FastAPI，并从本地项目地址刷新页面。
 
 ## 演示流程
 
