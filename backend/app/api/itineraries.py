@@ -1,0 +1,42 @@
+from fastapi import APIRouter, HTTPException
+
+from app.schemas import ItineraryUpdate, PlanRequest, SavedItinerary
+from app.services import itinerary
+from .dependencies import Database
+
+router = APIRouter(prefix="/api/itineraries", tags=["itineraries"])
+
+
+@router.post("", status_code=201)
+def save(request: PlanRequest, session: Database) -> SavedItinerary:
+    try:
+        return itinerary.save(session, request)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+@router.get("")
+def list_saved(session: Database) -> list[SavedItinerary]:
+    return itinerary.list_saved(session)
+
+
+@router.get("/{itinerary_id}")
+def get(itinerary_id: str, session: Database) -> SavedItinerary:
+    try:
+        return itinerary.get(session, itinerary_id)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+
+
+@router.patch("/{itinerary_id}")
+def update(itinerary_id: str, request: ItineraryUpdate, session: Database) -> SavedItinerary:
+    try:
+        return itinerary.update(session, itinerary_id, request)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except itinerary.ItineraryConflict as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error

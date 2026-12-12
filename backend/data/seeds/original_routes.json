@@ -1,0 +1,505 @@
+[
+  {
+    "id": "qingxi",
+    "name": "青溪岭纵走",
+    "region": "青溪演示区",
+    "surface": "林道、山脊与局部碎石",
+    "source_kind": "demo",
+    "demo_forecast": [
+      {
+        "condition": "多云",
+        "low": 7,
+        "high": 16,
+        "uv": 7,
+        "rain": false
+      },
+      {
+        "condition": "强降雨",
+        "low": 4,
+        "high": 11,
+        "uv": 2,
+        "rain": true,
+        "concern": "强降雨情景。真实出行需另查山洪与地质灾害预警。"
+      },
+      {
+        "condition": "晴",
+        "low": 6,
+        "high": 16,
+        "uv": 8,
+        "rain": false
+      }
+    ],
+    "nodes": [
+      {
+        "name": "青溪入口",
+        "overnight": []
+      },
+      {
+        "name": "水杉口",
+        "overnight": [
+          {
+            "kind": "camp",
+            "name": "水杉口营地"
+          }
+        ]
+      },
+      {
+        "name": "松湾",
+        "overnight": [
+          {
+            "kind": "lodging",
+            "name": "松湾村"
+          },
+          {
+            "kind": "camp",
+            "name": "松湾营地"
+          }
+        ]
+      },
+      {
+        "name": "白石坡",
+        "overnight": [
+          {
+            "kind": "camp",
+            "name": "白石坡营地"
+          }
+        ]
+      },
+      {
+        "name": "云栖坪",
+        "overnight": [
+          {
+            "kind": "lodging",
+            "name": "云栖坪镇"
+          },
+          {
+            "kind": "camp",
+            "name": "云栖坪营地"
+          }
+        ]
+      },
+      {
+        "name": "石桥",
+        "overnight": [
+          {
+            "kind": "camp",
+            "name": "石桥营地"
+          }
+        ]
+      },
+      {
+        "name": "竹溪",
+        "overnight": [
+          {
+            "kind": "lodging",
+            "name": "竹溪村"
+          },
+          {
+            "kind": "camp",
+            "name": "竹溪营地"
+          }
+        ]
+      },
+      {
+        "name": "青溪出口",
+        "overnight": []
+      }
+    ],
+    "segments": [
+      {
+        "start_index": 0,
+        "end_index": 1,
+        "distance_meters": 3400,
+        "ascent_meters": 100,
+        "rough": false
+      },
+      {
+        "start_index": 1,
+        "end_index": 2,
+        "distance_meters": 3600,
+        "ascent_meters": 150,
+        "rough": false
+      },
+      {
+        "start_index": 2,
+        "end_index": 3,
+        "distance_meters": 3100,
+        "ascent_meters": 190,
+        "rough": true
+      },
+      {
+        "start_index": 3,
+        "end_index": 4,
+        "distance_meters": 3600,
+        "ascent_meters": 180,
+        "rough": true
+      },
+      {
+        "start_index": 4,
+        "end_index": 5,
+        "distance_meters": 3400,
+        "ascent_meters": 170,
+        "rough": false
+      },
+      {
+        "start_index": 5,
+        "end_index": 6,
+        "distance_meters": 3400,
+        "ascent_meters": 180,
+        "rough": false
+      },
+      {
+        "start_index": 6,
+        "end_index": 7,
+        "distance_meters": 3500,
+        "ascent_meters": 100,
+        "rough": false
+      }
+    ]
+  },
+  {
+    "id": "luoxia",
+    "name": "落霞谷步道",
+    "region": "青溪演示区",
+    "surface": "缓坡林道",
+    "source_kind": "demo",
+    "demo_forecast": [
+      {
+        "condition": "晴",
+        "low": 11,
+        "high": 21,
+        "uv": 6,
+        "rain": false
+      },
+      {
+        "condition": "阴",
+        "low": 12,
+        "high": 19,
+        "uv": 3,
+        "rain": false
+      },
+      {
+        "condition": "小雨",
+        "low": 11,
+        "high": 16,
+        "uv": 2,
+        "rain": true
+      },
+      {
+        "condition": "多云",
+        "low": 10,
+        "high": 19,
+        "uv": 4,
+        "rain": false
+      }
+    ],
+    "nodes": [
+      {
+        "name": "溪口",
+        "overnight": []
+      },
+      {
+        "name": "栈桥",
+        "overnight": [
+          {
+            "kind": "lodging",
+            "name": "栈桥村"
+          },
+          {
+            "kind": "camp",
+            "name": "栈桥营地"
+          }
+        ]
+      },
+      {
+        "name": "板栗村",
+        "overnight": [
+          {
+            "kind": "lodging",
+            "name": "板栗村"
+          },
+          {
+            "kind": "camp",
+            "name": "板栗营地"
+          }
+        ]
+      },
+      {
+        "name": "古道口",
+        "overnight": [
+          {
+            "kind": "lodging",
+            "name": "古道口镇"
+          },
+          {
+            "kind": "camp",
+            "name": "古道口营地"
+          }
+        ]
+      },
+      {
+        "name": "谷口",
+        "overnight": []
+      }
+    ],
+    "segments": [
+      {
+        "start_index": 0,
+        "end_index": 1,
+        "distance_meters": 2500,
+        "ascent_meters": 60,
+        "rough": false
+      },
+      {
+        "start_index": 1,
+        "end_index": 2,
+        "distance_meters": 2800,
+        "ascent_meters": 80,
+        "rough": false
+      },
+      {
+        "start_index": 2,
+        "end_index": 3,
+        "distance_meters": 3000,
+        "ascent_meters": 70,
+        "rough": false
+      },
+      {
+        "start_index": 3,
+        "end_index": 4,
+        "distance_meters": 2400,
+        "ascent_meters": 50,
+        "rough": false
+      }
+    ]
+  },
+  {
+    "id": "bamboo",
+    "name": "竹海驿道",
+    "region": "青溪演示区",
+    "surface": "乡村古道与缓坡林道",
+    "source_kind": "demo",
+    "nodes": [
+      {
+        "name": "竹海入口",
+        "overnight": []
+      },
+      {
+        "name": "长桥村",
+        "overnight": [
+          {
+            "kind": "lodging",
+            "name": "长桥村"
+          },
+          {
+            "kind": "camp",
+            "name": "长桥营地"
+          }
+        ]
+      },
+      {
+        "name": "黄溪村",
+        "overnight": [
+          {
+            "kind": "lodging",
+            "name": "黄溪村"
+          },
+          {
+            "kind": "camp",
+            "name": "黄溪营地"
+          }
+        ]
+      },
+      {
+        "name": "回湾镇",
+        "overnight": [
+          {
+            "kind": "lodging",
+            "name": "回湾镇"
+          },
+          {
+            "kind": "camp",
+            "name": "回湾营地"
+          }
+        ]
+      },
+      {
+        "name": "青岩村",
+        "overnight": [
+          {
+            "kind": "lodging",
+            "name": "青岩村"
+          },
+          {
+            "kind": "camp",
+            "name": "青岩营地"
+          }
+        ]
+      },
+      {
+        "name": "茶岭村",
+        "overnight": [
+          {
+            "kind": "lodging",
+            "name": "茶岭村"
+          },
+          {
+            "kind": "camp",
+            "name": "茶岭营地"
+          }
+        ]
+      },
+      {
+        "name": "风林镇",
+        "overnight": [
+          {
+            "kind": "lodging",
+            "name": "风林镇"
+          },
+          {
+            "kind": "camp",
+            "name": "风林营地"
+          }
+        ]
+      },
+      {
+        "name": "竹海南门",
+        "overnight": []
+      }
+    ],
+    "segments": [
+      {
+        "start_index": 0,
+        "end_index": 1,
+        "distance_meters": 2800,
+        "ascent_meters": 55,
+        "rough": false
+      },
+      {
+        "start_index": 1,
+        "end_index": 2,
+        "distance_meters": 2700,
+        "ascent_meters": 70,
+        "rough": false
+      },
+      {
+        "start_index": 2,
+        "end_index": 3,
+        "distance_meters": 2400,
+        "ascent_meters": 65,
+        "rough": false
+      },
+      {
+        "start_index": 3,
+        "end_index": 4,
+        "distance_meters": 2900,
+        "ascent_meters": 135,
+        "rough": false
+      },
+      {
+        "start_index": 4,
+        "end_index": 5,
+        "distance_meters": 3100,
+        "ascent_meters": 95,
+        "rough": false
+      },
+      {
+        "start_index": 5,
+        "end_index": 6,
+        "distance_meters": 2600,
+        "ascent_meters": 75,
+        "rough": false
+      },
+      {
+        "start_index": 6,
+        "end_index": 7,
+        "distance_meters": 2300,
+        "ascent_meters": 50,
+        "rough": false
+      }
+    ]
+  },
+  {
+    "id": "xiaoxi",
+    "name": "小溪湾环线",
+    "region": "青溪演示区",
+    "surface": "平缓石板路与林道",
+    "source_kind": "demo",
+    "demo_forecast": [
+      {
+        "condition": "多云",
+        "low": 13,
+        "high": 23,
+        "uv": 5,
+        "rain": false
+      }
+    ],
+    "nodes": [
+      {
+        "name": "小溪湾入口",
+        "overnight": []
+      },
+      {
+        "name": "观溪台",
+        "overnight": []
+      },
+      {
+        "name": "小溪湾出口",
+        "overnight": []
+      }
+    ],
+    "segments": [
+      {
+        "start_index": 0,
+        "end_index": 1,
+        "distance_meters": 3100,
+        "ascent_meters": 45,
+        "rough": false
+      },
+      {
+        "start_index": 1,
+        "end_index": 2,
+        "distance_meters": 3200,
+        "ascent_meters": 65,
+        "rough": false
+      }
+    ]
+  },
+  {
+    "id": "shuxiang",
+    "name": "东湖绿道书香道",
+    "region": "武汉东湖",
+    "surface": "绿道人行道",
+    "source_kind": "published",
+    "source_url": "https://www.wuhan.gov.cn/sy/whyw/202406/t20240625_2420115.shtml",
+    "landmarks": [
+      "放鹰台",
+      "凌波门",
+      "一棵树"
+    ],
+    "weather_point": {
+      "latitude": 30.539828,
+      "longitude": 114.405643,
+      "timezone": "Asia/Shanghai"
+    },
+    "nodes": [
+      {
+        "name": "天鹅路双湖桥南端",
+        "overnight": []
+      },
+      {
+        "name": "东湖南路风光村",
+        "overnight": []
+      }
+    ],
+    "segments": [
+      {
+        "start_index": 0,
+        "end_index": 1,
+        "distance_meters": 3450,
+        "ascent_meters": null,
+        "rough": false
+      }
+    ]
+  }
+]

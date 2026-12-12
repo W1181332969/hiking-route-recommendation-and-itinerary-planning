@@ -1,0 +1,41 @@
+import json
+
+import pytest
+
+pytest.importorskip("osmium")
+
+from app.importers.osm import discover_ways, load_osm
+
+
+def test_osm_discovers_and_joins_ways_in_travel_order(tmp_path):
+    data = tmp_path / "east-lake.osm"
+    data.write_text(
+        """<osm version="0.6">
+        <node id="1" lat="30.55" lon="114.39"/>
+        <node id="2" lat="30.56" lon="114.39"/>
+        <node id="3" lat="30.57" lon="114.39"/>
+        <way id="10"><nd ref="1"/><nd ref="2"/>
+          <tag k="name" v="湖边步道"/><tag k="highway" v="footway"/>
+        </way>
+        <way id="11"><nd ref="3"/><nd ref="2"/>
+          <tag k="name" v="湖边步道"/><tag k="highway" v="footway"/><tag k="surface" v="gravel"/>
+        </way>
+        </osm>""",
+        encoding="utf-8",
+    )
+    path = tmp_path / "ways.json"
+    selection = {
+        "id": "joined", "name": "示例路", "region": "武汉东湖", "start_name": "入口",
+        "end_name": "出口", "way_ids": [10, 11], "start_node_id": 1,
+    }
+    path.write_text(json.dumps([selection]), encoding="utf-8")
+    assert [way["way_id"] for way in discover_ways(data, (30.5, 114.3, 30.6, 114.5))] == [10, 11]
+    route = load_osm(data, path)[0]
+    assert route.nodes[-1].point.latitude == 30.57
+    assert route.segments[1].geometry[0].latitude == 30.56
+    assert route.segments[1].rough
+    assert route.segments[1].ascent_meters is None
+    assert 1100 < route.segments[1].distance_meters < 1120
+    path.write_text(json.dumps([dict(selection, way_ids=[10, 99])]), encoding="utf-8")
+    with pytest.raises(ValueError, match="99"):
+        load_osm(data, path)
