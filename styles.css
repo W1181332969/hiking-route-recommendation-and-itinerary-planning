@@ -133,6 +133,3 @@ details button { margin-top: 5px; }
 .candidate-filters { display: flex; flex-wrap: wrap; gap: 10px 16px; }
 .candidate-filters > label { flex: 1 1 12rem; }
 #candidate-map-view { margin-bottom: 16px; }
-
-.endpoint-toggle { display: flex; align-items: center; gap: 8px; }
-.endpoint-toggle input { width: auto; }

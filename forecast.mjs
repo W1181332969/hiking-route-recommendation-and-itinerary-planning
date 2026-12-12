@@ -36,10 +36,14 @@ export async function loadForecast(point, dates, today) {
     const index = daily.time.indexOf(date);
     if (index < 0) return null;
     const code = daily.weather_code?.[index];
+    const low = daily.temperature_2m_min?.[index];
+    const high = daily.temperature_2m_max?.[index];
+    const uv = daily.uv_index_max?.[index];
+    const rainTotal = daily.rain_sum?.[index];
+    if (![code, low, high, uv, rainTotal].some(Number.isFinite)) return null;
     return {
       condition: conditions[code] ?? '天气现象待确认',
-      low: daily.temperature_2m_min?.[index], high: daily.temperature_2m_max?.[index],
-      uv: daily.uv_index_max?.[index], rain: daily.rain_sum?.[index] > 0,
+      low, high, uv, rain: Number.isFinite(rainTotal) ? rainTotal > 0 : null,
       concern: attentionCodes.includes(code) ? '气象模型提示需留意的天气，请查出行地官方预警。' : '',
     };
   });

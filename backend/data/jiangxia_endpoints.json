@@ -1,0 +1,171 @@
+{
+  "region": "武汉江夏三山",
+  "bounds": [
+    30.307,
+    114.261,
+    30.378,
+    114.354
+  ],
+  "weather_point": {
+    "latitude": 30.349,
+    "longitude": 114.311,
+    "timezone": "Asia/Shanghai"
+  },
+  "surface": "江夏山地步道与园区接驳路",
+  "source_references": [
+    "https://www.wuhan.gov.cn/whyw/gqdt/202505/t20250531_2589204.shtml",
+    "https://www.jiangxia.gov.cn/mljx_22450/jxmp/rwjg/202407/t20240724_2433047.shtml"
+  ],
+  "min_distance_meters": 300,
+  "hubs": [
+    {
+      "id": "bafen-west",
+      "name": "八分山西麓步道",
+      "osm_node_id": 10050333073
+    },
+    {
+      "id": "bafen-ridge",
+      "name": "八分山山顶附近步道",
+      "osm_node_id": 11240481743
+    },
+    {
+      "id": "bafen-north",
+      "name": "八分山北侧步道岔口",
+      "osm_node_id": 13162149146
+    },
+    {
+      "id": "bafen-east",
+      "name": "八分山东侧步道岔口",
+      "osm_node_id": 11534005059
+    },
+    {
+      "id": "qinglong-north",
+      "name": "青龙山北侧林间步道",
+      "osm_node_id": 10752531998
+    },
+    {
+      "id": "qinglong-path",
+      "name": "青龙路步道接驳点",
+      "osm_node_id": 10277033233
+    },
+    {
+      "id": "qinglong-south",
+      "name": "青龙山南侧环山路岔口",
+      "osm_node_id": 10880519384
+    },
+    {
+      "id": "qinglong-metro",
+      "name": "青龙山地铁小镇站西侧",
+      "osm_node_id": 1518118151
+    },
+    {
+      "id": "dahua-south",
+      "name": "大花山南麓登山便道",
+      "osm_node_id": 8755495787
+    },
+    {
+      "id": "dahua-north",
+      "name": "大花山站旁步道口",
+      "osm_node_id": 10313977345
+    },
+    {
+      "id": "dahua-east",
+      "name": "大花山北侧步道东口",
+      "osm_node_id": 10313977359
+    }
+  ],
+  "allowed_way_ids": [
+    138460980,
+    454908092,
+    454908094,
+    454908112,
+    454908122,
+    454908127,
+    768952608,
+    768952613,
+    768952615,
+    768952622,
+    833388224,
+    833388225,
+    833388226,
+    833388227,
+    833388228,
+    945756867,
+    1091892256,
+    1091892258,
+    1091892260,
+    1091892263,
+    1091892275,
+    1091892276,
+    1091892277,
+    1091892279,
+    1097270791,
+    1097624394,
+    1097624395,
+    1097624416,
+    1097624417,
+    1097624418,
+    1097624421,
+    1097624422,
+    1123778823,
+    1123778824,
+    1128114672,
+    1156227025,
+    1156227029,
+    1170498592,
+    1170498593,
+    1170498594,
+    1170498595,
+    1171601707,
+    1171632365,
+    1171632370,
+    1171632372,
+    1171632379,
+    1171632381,
+    1171632382,
+    1171641520,
+    1171658623,
+    1213221773,
+    1241369264,
+    1241369265,
+    1241369266,
+    1241369267,
+    1431981441,
+    1431981442
+  ],
+  "featured_pairs": [
+    [
+      "bafen-west",
+      "bafen-ridge"
+    ],
+    [
+      "bafen-east",
+      "bafen-ridge"
+    ],
+    [
+      "bafen-north",
+      "bafen-east"
+    ],
+    [
+      "qinglong-north",
+      "qinglong-path"
+    ],
+    [
+      "qinglong-north",
+      "qinglong-south"
+    ],
+    [
+      "qinglong-metro",
+      "qinglong-north"
+    ],
+    [
+      "qinglong-path",
+      "dahua-south"
+    ],
+    [
+      "dahua-north",
+      "dahua-east"
+    ]
+  ],
+  "skip_pairs": []
+}

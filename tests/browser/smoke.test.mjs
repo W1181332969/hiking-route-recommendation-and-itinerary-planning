@@ -79,11 +79,26 @@ test('region startup recovers and route categories request maps in batches', { t
 
     await page.getByRole('button', { name: '修改出行条件', exact: false }).click();
     await region.selectOption('十堰武当山');
-    await page.getByRole('checkbox', { name: /指定起点和终点/ }).check();
-    await page.locator('select[name="start_id"]').selectOption('chaotian');
+    const start = page.getByLabel('起点', { exact: true });
+    const end = page.getByLabel('终点', { exact: true });
+    await page.locator('input[name="days"]').fill('3');
+    await start.selectOption('nanyan-trail');
+    assert.equal(await page.locator('input[name="days"]').inputValue(), '1');
+    await end.selectOption('golden-gate');
     await page.getByRole('button', { name: '推荐路线' }).click();
     await page.locator('#candidate-map .leaflet-overlay-pane path').first().waitFor();
     assert.equal(await page.locator('#candidate-map .leaflet-overlay-pane path').count(), 2);
+
+    await page.getByRole('button', { name: '修改出行条件', exact: false }).click();
+    await region.selectOption('武汉江夏三山');
+    await start.selectOption('bafen-east');
+    await end.selectOption('bafen-ridge');
+    await page.getByRole('button', { name: '推荐路线' }).click();
+    await page.getByText('找到 3 条候选', { exact: false }).waitFor();
+    await page.getByRole('button', { name: '查看行程' }).first().click();
+    await page.getByRole('button', { name: '天气与风险', exact: true }).click();
+    await page.getByText('天气查询失败', { exact: false }).waitFor();
+    assert.equal(await page.getByText('模拟天气', { exact: false }).count(), 0);
   } finally {
     await browser?.close();
     if (child.exitCode === null && child.pid) {

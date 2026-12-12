@@ -29,16 +29,16 @@
             <button type="button" id="reload-app">刷新页面</button>
           </p>
           <div><label>出发日期<input required type="date" name="date" aria-describedby="date-error"></label><p id="date-error" class="field-error" aria-live="polite"></p></div>
-          <div class="form-row"><label>行程天数<input required type="number" name="days" min="1" max="7" step="1" value="3"></label><label>徒步经验<select name="experience"><option value="novice">新手</option><option value="regular">有经验</option></select></label></div>
+          <div class="form-row"><label>行程天数<input required type="number" name="days" min="1" max="7" step="1" value="1"></label><label>徒步经验<select name="experience"><option value="novice">新手</option><option value="regular">有经验</option></select></label></div>
           <div class="form-row"><label>每日上限<input required type="number" name="limit" min="0.5" max="24" step="0.5" value="5"></label><label>上限单位<select name="unit"><option value="hours">小时</option><option value="km">公里</option></select></label></div>
           <fieldset id="endpoint-options" hidden>
             <legend>起点和终点</legend>
-            <label class="endpoint-toggle"><input type="checkbox" name="use_endpoints" value="yes"> 指定起点和终点（单日）</label>
-            <div class="form-row" id="endpoint-fields" hidden>
-              <label>起点<select name="start_id" disabled required></select></label>
-              <label>终点<select name="end_id" disabled required></select></label>
+            <div class="form-row">
+              <div><label for="start-id">起点</label><select id="start-id" name="start_id" disabled aria-describedby="endpoint-note"></select></div>
+              <div><label for="end-id">终点</label><select id="end-id" name="end_id" disabled aria-describedby="endpoint-note"></select></div>
             </div>
             <p id="endpoint-note" class="hint" role="status"></p>
+            <button type="button" id="retry-endpoints" hidden>重新加载起终点</button>
           </fieldset>
           <p class="hint" id="limit-hint">新手可按每天愿意走多久填写。估时计入爬升、路面、负重和休息。</p>
           <button type="submit" class="primary" disabled>推荐路线</button>
@@ -64,7 +64,7 @@
         <div id="history"></div>
       </div>
     </section>
-    <p class="demo-note">演示区域使用模拟资料。真实路线保留公开资料与地图路网来源，天气更新需要联网。地图路网 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>。</p>
+    <p class="demo-note">路线保留公开资料与地图路网来源，天气预报需要联网。地图路网 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>。</p>
   </main>
   <div id="print-sheet" aria-hidden="true"></div>
   <script defer src="vendor/leaflet/leaflet.js"></script>

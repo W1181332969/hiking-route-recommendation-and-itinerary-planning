@@ -4,7 +4,7 @@ from itertools import permutations
 from math import ceil
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, HttpUrl
 
 from app.domain.route import EndpointPair, Route, RouteData, RouteId, RouteNode, RouteSegment, Text, WeatherPoint
 from .osm_network import Edge, WalkingNetwork, _read_network
@@ -21,6 +21,12 @@ class Selection(RouteData):
     bounds: tuple[float, float, float, float]
     weather_point: WeatherPoint | None = None
     hubs: list[Hub] = Field(min_length=2, max_length=20)
+    allowed_way_ids: list[int] = Field(default_factory=list)
+    source_references: list[HttpUrl] = Field(default_factory=list)
+    surface: Text = "OSM 连通步行路网"
+    featured_pairs: list[tuple[RouteId, RouteId]] = Field(default_factory=list)
+    skip_pairs: list[tuple[RouteId, RouteId]] = Field(default_factory=list)
+    min_distance_meters: int = Field(0, ge=0, le=15000)
 
 
 def distance(path: list[Edge]) -> float:
@@ -95,14 +101,28 @@ def load_alternatives(path: Path, manifest: Path) -> list[Route]:
         raise ValueError("起终点编号不能重复。")
     if len({hub.osm_node_id for hub in selection.hubs}) != len(selection.hubs):
         raise ValueError("起终点不能使用同一个地图节点。")
-    network = _read_network(path, selection.bounds, strict=True)
+    hubs = {hub.id for hub in selection.hubs}
+    featured_pairs = set(selection.featured_pairs)
+    skip_pairs = set(selection.skip_pairs)
+    for start, end in featured_pairs | skip_pairs:
+        if start == end or start not in hubs or end not in hubs:
+            raise ValueError("推荐或排除的组合必须引用两个不同的清单点位。")
+    network = _read_network(
+        path, selection.bounds, strict=True, allowed_ways=frozenset(selection.allowed_way_ids)
+    )
+    missing = [hub.name for hub in selection.hubs if hub.osm_node_id not in network.points]
+    if missing:
+        raise ValueError(f"步行路网中找不到清单点位：{'、'.join(missing)}")
     routes = []
     for start, end in permutations(selection.hubs, 2):
+        pair = (start.id, end.id)
+        if pair in skip_pairs:
+            continue
         try:
             options = alternatives(network, start.osm_node_id, end.osm_node_id)
         except ValueError:
             continue
-        if distance(options[0]) > 15000:
+        if not selection.min_distance_meters <= distance(options[0]) <= 15000:
             continue
         for index, steps in enumerate(options, 1):
             ways = list(dict.fromkeys(edge.way_id for edge in steps))
@@ -110,11 +130,13 @@ def load_alternatives(path: Path, manifest: Path) -> list[Route]:
             routes.append(Route(
                 id=f"od-{start.id}-{end.id}-{index}",
                 name=f"{start.name} → {end.name} · {'最短方案' if index == 1 else f'备选 {index - 1}'}",
-                region=selection.region, surface="OSM 连通步行路网",
+                region=selection.region, surface=selection.surface,
                 source_kind="osm", source_url=f"https://www.openstreetmap.org/way/{ways[0]}",
-                source_references=[f"https://www.openstreetmap.org/way/{way}" for way in ways],
+                source_references=[*selection.source_references,
+                                   *(f"https://www.openstreetmap.org/way/{way}" for way in ways)],
                 endpoint_pair=EndpointPair(
                     start_id=start.id, end_id=end.id, start_name=start.name, end_name=end.name, order=index,
+                    list_in_region=pair in featured_pairs,
                 ),
                 weather_point=selection.weather_point,
                 nodes=[RouteNode(name=start.name, point=points[0]), RouteNode(name=end.name, point=points[-1])],

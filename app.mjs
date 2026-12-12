@@ -23,7 +23,6 @@ let busyPage;
 let regions = new Map();
 let pairsRequest;
 let availablePairs = [];
-let endpointsReady = false;
 
 const esc = (input) => String(input).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const minutes = (value) => `${Math.floor(value / 60) ? `${Math.floor(value / 60)} 小时 ` : ''}${value % 60 ? `${value % 60} 分` : ''}`.trim();
@@ -38,11 +37,7 @@ const forecastKey = (plan) => [plan.route.id, plan.preferences.date, plan.prefer
 
 function weatherFor(plan) {
   if (plan.route.weatherPoint) return forecastRequest?.key === forecastKey(plan) ? forecastRequest : { rows: [] };
-  if (plan.route.sourceKind !== 'demo') {
-    return { rows: [], status: '这条路线暂无可用的天气参考点。' };
-  }
-  const rows = (plan.route.demoForecast ?? []).slice(0, plan.trail.length);
-  return { rows, status: rows.length ? '模拟天气，仅用于课程演示。' : '这条模拟路线暂无天气资料。' };
+  return { rows: [], status: '这条路线暂无可用的天气参考点。' };
 }
 
 async function refreshForecast(plan) {
@@ -67,7 +62,7 @@ async function renderCandidates(data, signal) {
   suggestions = [];
   output.textContent = '正在查询路线…';
   try {
-    const endpoints = data.use_endpoints === 'yes' ? { start: data.start_id, end: data.end_id } : undefined;
+    const endpoints = data.start_id && data.end_id ? { start: data.start_id, end: data.end_id } : undefined;
     const results = await recommendRoutes({
       mode: data.mode, region: data.region, date: data.date, days: Number(data.days),
       novice: data.experience === 'novice', limit: Number(data.limit), unit: data.unit,
@@ -79,7 +74,7 @@ async function renderCandidates(data, signal) {
     output.innerHTML = `<p class="empty">${esc(error.message)}</p>`;
     return;
   }
-  const allowCatalog = !data.use_endpoints && Number(data.days) === 1
+  const allowCatalog = !data.start_id && Number(data.days) === 1
     && regions.get(data.region)?.has_catalog_segments;
   const switcher = allowCatalog ? `<p><button type="button" data-candidates="catalog"
     >${page.catalogOnly ? '返回规划路线' : '浏览步道路段'}</button></p>` : '';
@@ -141,11 +136,24 @@ function fillOptions(select, choices, selected) {
 
 function chooseDestination(preferred) {
   const options = availablePairs.filter((pair) => pair.start_id === form.elements.start_id.value);
-  fillOptions(form.elements.end_id, options.map((pair) => [pair.end_id, pair.end_name]), preferred);
-  const selection = options.find((pair) => pair.end_id === form.elements.end_id.value);
-  $('#endpoint-note').textContent = selection
-    ? `有 ${selection.options} 条路网方案，推荐时会按每日上限继续筛选。`
-    : '当前起点没有可选的终点。';
+  const end = form.elements.end_id;
+  fillOptions(end, [['', '请选择终点'], ...options.map((pair) => [pair.end_id, pair.end_name])], preferred);
+  end.disabled = !options.length;
+  end.required = Boolean(options.length);
+  describeEndpoints();
+}
+
+function describeEndpoints() {
+  const { start_id: start, end_id: end, days } = form.elements;
+  const pair = availablePairs.find((item) => item.start_id === start.value && item.end_id === end.value);
+  const status = $('#endpoint-note');
+  if (start.value && days.value !== '1') {
+    status.textContent = '指定起终点支持单日路线。可将行程改为 1 天，或将起点设回不限。';
+  } else if (pair) {
+    status.textContent = `有 ${pair.options} 条步行方案，推荐时会按每日上限继续筛选。`;
+  } else {
+    status.textContent = start.value ? '请选择终点。' : '可指定单日起终点，也可使用不限起点搜索整个区域。';
+  }
 }
 
 function regionLabel(region) {
@@ -157,19 +165,19 @@ async function syncEndpoints(startId, endId) {
   pairsRequest = undefined;
   const region = form.elements.region.value;
   const supported = Boolean(regions.get(region)?.has_endpoint_pairs);
-  const toggle = form.elements.use_endpoints;
-  const fields = $('#endpoint-fields');
   const status = $('#endpoint-note');
+  const retry = $('#retry-endpoints');
   const start = form.elements.start_id;
   const end = form.elements.end_id;
   $('#endpoint-options').hidden = !supported;
-  toggle.disabled = !supported;
-  if (!supported) toggle.checked = false;
-  fields.hidden = !toggle.checked;
   start.disabled = end.disabled = true;
-  endpointsReady = false;
+  end.required = false;
+  availablePairs = [];
+  fillOptions(start, [['', '不限起点']]);
+  fillOptions(end, [['', '请先选择起点']]);
   status.textContent = '';
-  if (!toggle.checked) return;
+  retry.hidden = true;
+  if (!supported) return;
 
   status.textContent = '正在读取可用的起终点…';
   const request = new AbortController();
@@ -179,13 +187,14 @@ async function syncEndpoints(startId, endId) {
     if (request.signal.aborted) return;
     availablePairs = result;
     const starts = new Map(availablePairs.map((pair) => [pair.start_id, pair.start_name]));
-    fillOptions(start, Array.from(starts), startId);
+    fillOptions(start, [['', '不限起点'], ...starts], startId);
     chooseDestination(endId);
-    endpointsReady = Boolean(start.value && end.value);
-    start.disabled = end.disabled = !endpointsReady;
+    start.disabled = !starts.size;
+    if (!starts.size) status.textContent = '这个区域暂时没有可选的起终点。';
   } catch (error) {
     if (!request.signal.aborted) {
-      status.textContent = `${error.message} 可以取消勾选后重试。`;
+      status.textContent = error.message;
+      retry.hidden = false;
     }
   } finally {
     if (pairsRequest === request) pairsRequest = undefined;
@@ -202,7 +211,6 @@ function restoreSettings(fields) {
   }
   updateLimitMax();
   showDateError('');
-  form.elements.use_endpoints.checked = fields.use_endpoints === 'yes';
   void syncEndpoints(fields.start_id, fields.end_id);
 }
 
@@ -269,8 +277,7 @@ function dailyRows(plan) {
 function weatherSignal(plan) {
   const riskyDays = weatherFor(plan).rows.flatMap((day, index) => day?.concern ? [`第 ${index + 1} 天`] : []);
   if (!riskyDays.length) return '';
-  const prefix = plan.route.sourceKind === 'demo' ? '模拟天气提示' : '天气预报提示';
-  return `<p class="callout">${prefix}：${riskyDays.join('、')}有需要留意的天气，详见「天气与风险」。</p>`;
+  return `<p class="callout">天气预报提示 ${riskyDays.join('、')}有需要留意的天气，详见「天气与风险」。</p>`;
 }
 
 function weatherContent(plan) {
@@ -302,7 +309,8 @@ function tripContent(plan, view) {
     ${plan.ascent === null ? '<p class="hint">累计爬升资料不完整，估时依据见逐日路线。</p>' : ''}
     ${route.sourceKind === 'osm' ? `<p class="hint">${route.is_catalog_segment
       ? '此路段由公开路网自动提取。现场通行和路况尚未核对。'
-      : '里程与爬升按地图资料估算。住宿接驳与房况请在出发前确认。'}</p>` : ''}
+      : preferences.days > 1 ? '里程与爬升按地图资料估算。住宿接驳与房况请在出发前确认。'
+      : '里程与爬升按公开路网和地形资料估算。出发前请查看景区开放公告。'}</p>` : ''}
     <h2 id="itinerary-heading" tabindex="-1">逐日路线</h2><p class="hint" id="itinerary-note" role="status"></p><ol class="timeline">${dailyRows(plan)}</ol>
     ${route.landmarks ? `<p class="subtext">沿途地标 ${route.landmarks.map(esc).join('、')}</p>` : ''}`;
 
@@ -379,23 +387,16 @@ form.elements.unit.addEventListener('change', () => {
   updateLimitMax();
   form.elements.limit.value = form.elements.unit.value === 'hours' ? '5' : '10';
 });
-form.elements.use_endpoints.addEventListener('change', () => {
-  if (form.elements.use_endpoints.checked) form.elements.days.value = '1';
-  void syncEndpoints(form.elements.start_id.value, form.elements.end_id.value);
-});
+$('#retry-endpoints').addEventListener('click', () => void syncEndpoints());
 form.elements.region.addEventListener('change', () => void syncEndpoints());
 form.elements.days.addEventListener('change', () => {
-  if (form.elements.days.value !== '1' && form.elements.use_endpoints.checked) {
-    form.elements.use_endpoints.checked = false;
-    void syncEndpoints();
-  }
+  if (availablePairs.length) describeEndpoints();
 });
-form.elements.start_id.addEventListener('change', () => chooseDestination(form.elements.end_id.value));
-form.elements.end_id.addEventListener('change', () => {
-  const pair = availablePairs.find((item) =>
-    item.start_id === form.elements.start_id.value && item.end_id === form.elements.end_id.value);
-  if (pair) $('#endpoint-note').textContent = `有 ${pair.options} 条路网方案，推荐时会按每日上限继续筛选。`;
+form.elements.start_id.addEventListener('change', () => {
+  if (form.elements.start_id.value) form.elements.days.value = '1';
+  chooseDestination(form.elements.end_id.value);
 });
+form.elements.end_id.addEventListener('change', describeEndpoints);
 form.addEventListener('submit', (event) => {
   event.preventDefault();
   const message = validateDate();
@@ -404,7 +405,9 @@ form.addEventListener('submit', (event) => {
     dateInput.focus();
     return;
   }
-  if (form.elements.use_endpoints.checked && !endpointsReady) {
+  if (form.elements.start_id.value && form.elements.days.value !== '1') {
+    describeEndpoints();
+    form.elements.days.focus();
     return;
   }
   navigate({ screen: 'candidates', fields: Object.fromEntries(new FormData(form)) });

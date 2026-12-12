@@ -26,6 +26,8 @@ def database(tmp_path):
 @pytest.fixture
 def client(database):
     with TestClient(create_app(Settings(database, BACKEND_DIR.parent))) as test_client:
+        original = load_curated(BACKEND_DIR / "data/seeds/original_routes.json")
+        import_routes(test_client.app.state.engine, [route for route in original if route.source_kind == "demo"])
         yield test_client
 
 
@@ -37,6 +39,7 @@ def test_standalone_api(database):
         assert len([route for route in routes if route["is_catalog_segment"]]) == 86
         assert all(route["source_url"] and route["weather_point"] for route in routes)
         assert client.get("/api/routes/shuxiang").json()["segments"][0]["ascent_meters"] is None
+        assert client.get("/api/routes/qingxi").status_code == 404
         assert client.get("/api/routes/missing").status_code == 404
 
 
@@ -287,17 +290,41 @@ def test_same_start_and_end_returns_distinct_saveable_tracks(client):
     assert client.get(f"/api/itineraries/{saved.json()['id']}/map").json() == tracks[-1]
 
 
+def test_jiangxia_endpoint_coverage_and_mapped_alternatives(client):
+    pairs = client.get("/api/endpoint-pairs", params={"region": "武汉江夏三山"}).json()
+    assert len(pairs) == 34
+    assert len({pair["start_id"] for pair in pairs}) == 11
+    assert sum(pair["options"] for pair in pairs) == 80
+    result = client.post(
+        "/api/recommendations?start_id=bafen-east&end_id=bafen-ridge",
+        json=dict(PREFERENCES, region="武汉江夏三山", mode="light", days=1, limit=10),
+    )
+    assert result.status_code == 200
+    plans = result.json()
+    assert len(plans) == 3
+    ids = [plan["route_id"] for plan in plans]
+    maps = client.get("/api/routes/maps", params=[("ids", route_id) for route_id in ids]).json()
+    geometries = [maps[route_id]["segments"][0] for route_id in ids]
+    assert all(len(points) >= 2 for points in geometries)
+    assert len({str(points) for points in geometries}) == 3
+    assert all(plan["route"]["weather_point"] and plan["days"][0]["ascent_meters"] > 0 for plan in plans)
+
+
 def test_regions_and_wudang_same_endpoint_routes(client):
     regions = {row["name"]: row for row in client.get("/api/regions").json()}
-    assert regions["青溪演示区"]["demo_only"] and not regions["青溪演示区"]["has_endpoint_pairs"]
+    assert "青溪演示区" not in regions
+    assert client.get("/api/routes", params={"region": "青溪演示区"}).json() == []
+    assert client.post("/api/recommendations", json=PREFERENCES).json() == []
     assert regions["武汉东湖"]["has_endpoint_pairs"]
     assert regions["十堰武当山"] == {"name": "十堰武当山", "demo_only": False, "has_endpoint_pairs": True, "has_catalog_segments": False}
 
     pairs = client.get("/api/endpoint-pairs", params={"region": "十堰武当山"}).json()
-    assert pairs == [{
+    assert len(pairs) == 56
+    assert len({pair["start_id"] for pair in pairs}) == 8
+    assert {
         "start_id": "chaotian", "end_id": "golden-gate",
         "start_name": "朝天宫岔口", "end_name": "金顶入口", "options": 2,
-    }]
+    } in pairs
     conditions = dict(PREFERENCES, region="十堰武当山", mode="light", days=1, unit="hours", limit=3)
     url = "/api/recommendations?start_id=chaotian&end_id=golden-gate"
     response = client.post(url, json=conditions)
@@ -310,10 +337,26 @@ def test_regions_and_wudang_same_endpoint_routes(client):
     assert client.post(url, json=dict(conditions, limit=1.5)).json() == []
     assert [p["route_id"] for p in client.post(url, json=dict(conditions, limit=1.75)).json()] == ["wudang-qing-trail"]
     ordinary = client.post("/api/recommendations", json=conditions).json()
-    assert {p["route_id"] for p in ordinary} == {"wudang-qing-trail", "wudang-ming-trail"}
+    assert {"wudang-qing-trail", "wudang-ming-trail", "od-nanyan-trail-chaotian-1"} <= {
+        p["route_id"] for p in ordinary
+    }
     tracks = [client.get(f"/api/routes/{plan['route_id']}/map").json() for plan in plans]
     assert tracks[0]["nodes"] == tracks[1]["nodes"]
     assert tracks[0]["segments"] != tracks[1]["segments"]
+
+    for start, names, count in [
+        ("nanyan-trail", {"南岩登山口", "金顶入口"}, 2),
+        ("qiongtai", {"琼台登山口", "金顶入口"}, 1),
+    ]:
+        plans_from_start = client.post(
+            f"/api/recommendations?start_id={start}&end_id=golden-gate",
+            json=dict(conditions, limit=20),
+        ).json()
+        assert len(plans_from_start) == count
+        for plan in plans_from_start:
+            assert plan["route"]["weather_point"]
+            assert {node["name"] for node in plan["route"]["nodes"]} == names
+            assert plan["days"][0]["ascent_meters"] > 0
 
     saved = client.post("/api/itineraries", json={"route_id": plans[1]["route_id"], "preferences": conditions})
     assert saved.status_code == 201

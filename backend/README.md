@@ -34,7 +34,7 @@ uv run --locked python -m scripts.import_routes curated data/raw/east_lake_revie
 - 路网数据 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，使用 ODbL。路线文件保留节点清单和所用 way 来源。
 - 高程数据来自 [Copernicus DEM GLO-30 Public](https://registry.opendata.aws/copernicus-dem/)，本项目约每 30 米采样一次，取三点中值平滑后累计上升，结果为估算。
 - 住宿点分别为沙湾村的东湖磨山青年旅社、森林公园西门附近的乐游苑。对应的路线节点是步行接驳点。公开资料用于核对住宿名称与位置，房态、营业时间和当天通行条件需在出发前确认。 [东湖磨山青年旅社](https://hotels.ctrip.com/hotels/107157210.html) · [乐游苑](https://hotels.ctrip.com/hotels/108798034.html)
-- 6 条公开里程的出处为[武汉市人民政府](https://www.wuhan.gov.cn/sy/whyw/202406/t20240625_2420046.shtml)和[武汉市发展改革委](https://fgw.wuhan.gov.cn/xwzx/mtgz/202001/t20200115_862157.html)。当前 4 条青溪路线的模拟数据明确标注，且保持在独立区域。
+- 6 条公开里程的出处为[武汉市人民政府](https://www.wuhan.gov.cn/sy/whyw/202406/t20240625_2420046.shtml)和[武汉市发展改革委](https://fgw.wuhan.gov.cn/xwzx/mtgz/202001/t20200115_862157.html)。新库启动只写入有公开来源的路线。青溪数据用于算法测试，旧库已有的行程仍可读取。
 
 ### 批量提取步道路段
 
@@ -58,18 +58,21 @@ uv run --locked python -m scripts.import_routes curated data/raw/east_lake_endpo
 
 当前生成文件在 `data/seeds/east_lake_endpoint_routes.json.gz`。其中 72 组有方向的组合各有 1–3 条方案，合计 204 条。最短方案是基于本次提取的路网和步行筛选条件计算的，距离不代表所有现场路况。起终点模式支持单日及预设节点，实时封路和任意地图点现场导航暂无支持。派生路网数据遵守 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)，© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)。
 
-### 武当山与多地区接入
+### 武当山和江夏三山
 
 `/api/regions` 根据路线库返回地区及是否有预设起终点。前端按选中的地区读取起终点，新增地区无需修改页面。有正式名称、适合在普通推荐中展示的起终点方案，可在 `endpoint_pair` 中设置 `list_in_region`。
 
-武当山的两条线路共用朝天宫岔口与金顶入口。`data/wudang_walks.json` 记录明神道和清神道的 OSM way 编号、连接步道、地标及查证来源。两条线路都是朝天宫至金顶入口的步行段，未包含南岩接驳及索道。爬升来自 DEM，估时以湖北日报公开参考区间的上沿作为下限，清神道 90 分钟，明神道 120 分钟。默认轻装新手的规划估时分别为 95 分钟和 120 分钟。 [登山路线资料](https://news.hubeidaily.net/pc/c_2122326.html) · [武当山景区公告](https://rp.chinawudang.com/notice.html)
+原有明神道和清神道保存在 `data/wudang_walks.json`，共用朝天宫岔口与金顶入口。估时参考湖北日报公开区间的上沿，清神道 90 分钟，明神道 120 分钟。新增的 `data/wudang_endpoints.json` 以 8 个已匹配到路网的点生成步行方案，包含南岩、榔梅祠、黄龙洞和琼台。两份清单合计 56 组有方向的起终点、92 个方案。琼台至金顶按步道计算。 [登山路线资料](https://news.hubeidaily.net/pc/c_2122326.html) · [武当山景区公告](https://rp.chinawudang.com/notice.html)
+
+`data/jiangxia_endpoints.json` 覆盖八分山山脊和周边步道、青龙山附近步道、大花山南北侧部分步道。11 个点生成 34 组有方向的起终点、80 个方案。两地清单均明确列出纳入规划的 OSM way，生成时只在这些已选的可步行路段上连线。公开活动路线和公园介绍用于核对区域与地标，生成的具体组合来自 OSM 步行路网。 [江夏纸坊徒步路线](https://www.wuhan.gov.cn/whyw/gqdt/202505/t20250531_2589204.shtml) · [熊廷弼公园](https://www.jiangxia.gov.cn/mljx_22450/jxmp/rwjg/202407/t20240724_2433047.shtml)
 
 ```powershell
 uv run --locked --extra osm --extra elevation python -m scripts.import_routes osm-network data/raw/hubei-latest.osm.pbf --manifest data/wudang_walks.json --dem data/raw/wudang-dem.tif --dem-source https://registry.opendata.aws/copernicus-dem/ --export data/raw/wudang_review.json
-uv run --locked python -m scripts.import_routes curated data/raw/wudang_review.json
+uv run --locked --extra osm --extra elevation python -m scripts.import_routes osm-alternatives data/raw/hubei-latest.osm.pbf --manifest data/wudang_endpoints.json --dem data/raw/wudang-dem.tif --dem-source https://registry.opendata.aws/copernicus-dem/ --export data/raw/wudang_endpoint_routes.json.gz
+uv run --locked --extra osm --extra elevation python -m scripts.import_routes osm-alternatives data/raw/hubei-latest.osm.pbf --manifest data/jiangxia_endpoints.json --dem data/raw/east_lake.tif --dem-source https://registry.opendata.aws/copernicus-dem/ --export data/raw/jiangxia_endpoint_routes.json.gz
 ```
 
-生成所用高程瓦片为 [Copernicus DEM N32E111](https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N32_00_E111_00_DEM/Copernicus_DSM_COG_10_N32_00_E111_00_DEM.tif)。
+生成所用高程瓦片分别为 [Copernicus DEM N32E111](https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N32_00_E111_00_DEM/Copernicus_DSM_COG_10_N32_00_E111_00_DEM.tif) 和 [N30E114](https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N30_00_E114_00_DEM/Copernicus_DSM_COG_10_N30_00_E114_00_DEM.tif)。导出的压缩种子随仓库发布，项目启动会自动导入。重新导出后可用 `curated` 子命令显式更新本地数据库。
 
 ### 东湖批量高程与估时
 
@@ -82,7 +85,7 @@ uv sync --locked --extra osm --extra elevation
 uv run --locked --extra osm --extra elevation python -m scripts.build_elevation_catalog data/raw/east_lake.tif data/east_lake_elevations.json
 ```
 
-默认数据的 332 段中，326 段有爬升数据，另有 6 段只有公开里程。估时时保留各段已知爬升，可靠的公开用时作为对应路段的参考。缺少爬升及可靠用时的日程标明依据，按时间搜索时排在有充分估算依据的方案之后，并提示是否符合时间上限仍待核对。DEM 估算受栅格分辨率和地形影响。
+估时时保留各段已知爬升，可靠的公开用时作为对应路段的参考。缺少爬升及可靠用时的日程标明依据，按时间搜索时排在有充分估算依据的方案之后，并提示是否符合时间上限仍待核对。DEM 估算受栅格分辨率和地形影响。
 
 ## 页面使用的接口
 

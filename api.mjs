@@ -44,7 +44,7 @@ export function dayView(day) {
 export function planView(plan) {
   const route = {
     ...plan.route, source: plan.route.source_url, sourceKind: plan.route.source_kind,
-    weatherPoint: plan.route.weather_point, demoForecast: plan.route.demo_forecast,
+    weatherPoint: plan.route.weather_point,
   };
   const trail = plan.days.map(dayView);
   if (plan.preferences.mode === 'heavy') {

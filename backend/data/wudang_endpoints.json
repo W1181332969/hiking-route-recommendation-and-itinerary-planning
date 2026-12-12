@@ -1,0 +1,115 @@
+{
+  "region": "十堰武当山",
+  "bounds": [
+    32.389,
+    110.997,
+    32.43,
+    111.028
+  ],
+  "weather_point": {
+    "latitude": 32.4004249,
+    "longitude": 111.0046758,
+    "timezone": "Asia/Shanghai"
+  },
+  "surface": "武当山景区步道与台阶",
+  "source_references": [
+    "https://news.hubeidaily.net/pc/c_2122326.html",
+    "https://www.syiptv.com/article/show/170644"
+  ],
+  "min_distance_meters": 180,
+  "hubs": [
+    {
+      "id": "nanyan-trail",
+      "name": "南岩登山口",
+      "osm_node_id": 1398387518
+    },
+    {
+      "id": "nanyan-palace",
+      "name": "南岩宫步道口",
+      "osm_node_id": 8550490913
+    },
+    {
+      "id": "langmei",
+      "name": "榔梅祠旁步道",
+      "osm_node_id": 1423240456
+    },
+    {
+      "id": "huanglong",
+      "name": "黄龙洞",
+      "osm_node_id": 8550490847
+    },
+    {
+      "id": "chaotian",
+      "name": "朝天宫岔口",
+      "osm_node_id": 1484595062
+    },
+    {
+      "id": "golden-gate",
+      "name": "金顶入口",
+      "osm_node_id": 8550484511
+    },
+    {
+      "id": "qiongtai",
+      "name": "琼台登山口",
+      "osm_node_id": 8550490677
+    },
+    {
+      "id": "qiongtai-shuttle",
+      "name": "琼台客运站旁",
+      "osm_node_id": 12169313262
+    }
+  ],
+  "allowed_way_ids": [
+    126048285,
+    135078856,
+    135080123,
+    135080145,
+    135158669,
+    635856112,
+    635856139,
+    734226269,
+    920937503,
+    920937506,
+    920937507,
+    920937531,
+    920937535,
+    920937539,
+    1314771103
+  ],
+  "featured_pairs": [
+    [
+      "nanyan-trail",
+      "golden-gate"
+    ],
+    [
+      "nanyan-palace",
+      "golden-gate"
+    ],
+    [
+      "qiongtai",
+      "golden-gate"
+    ],
+    [
+      "nanyan-trail",
+      "chaotian"
+    ],
+    [
+      "langmei",
+      "golden-gate"
+    ],
+    [
+      "qiongtai-shuttle",
+      "golden-gate"
+    ],
+    [
+      "huanglong",
+      "golden-gate"
+    ]
+  ],
+  "skip_pairs": [
+    [
+      "chaotian",
+      "golden-gate"
+    ]
+  ]
+}

@@ -36,7 +36,8 @@ class RouteRepository:
         return [route_data(row) for row in self.session.scalars(query)]
 
     def _catalog_query(self, region, endpoints):
-        query = select(RouteRow).order_by(RouteRow.id)
+        source = RouteRow.details["source_kind"].as_string()
+        query = select(RouteRow).where(source != "demo").order_by(RouteRow.id)
         if region is not None:
             query = query.where(RouteRow.region == region)
         start = RouteRow.details["endpoint_pair"]["start_id"].as_string()
@@ -70,14 +71,18 @@ class RouteRepository:
         has_pairs = func.max(case((start.is_not(None), 1), else_=0))
         catalog = RouteRow.details["is_catalog_segment"].as_boolean()
         has_catalog = func.max(case((catalog.is_(True), 1), else_=0))
-        query = select(RouteRow.region, demo_only, has_pairs, has_catalog).group_by(RouteRow.region).order_by(
-            demo_only.desc(), RouteRow.region
-        )
+        query = select(RouteRow.region, demo_only, has_pairs, has_catalog).where(
+            source != "demo"
+        ).group_by(RouteRow.region).order_by(RouteRow.region)
         return [(region, bool(demo), bool(pairs), bool(catalog)) for region, demo, pairs, catalog in self.session.execute(query)]
 
     def endpoint_pairs(self, region: str) -> list[EndpointPair]:
         field = RouteRow.details["endpoint_pair"]
-        query = select(field).where(RouteRow.region == region, field["start_id"].as_string().is_not(None))
+        query = select(field).where(
+            RouteRow.region == region,
+            RouteRow.details["source_kind"].as_string() != "demo",
+            field["start_id"].as_string().is_not(None),
+        )
         return [EndpointPair.model_validate(record) for record in self.session.scalars(query)]
 
     def put(self, route: Route, *, only_missing: bool = False) -> bool:

@@ -25,7 +25,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             migrate(engine)
             seed_directory = BACKEND_DIR / "data" / "seeds"
             for path in sorted([*seed_directory.glob("*.json"), *seed_directory.glob("*.json.gz")]):
-                import_routes(engine, load_curated(path), only_missing=True)
+                routes = [route for route in load_curated(path) if route.source_kind != "demo"]
+                import_routes(engine, routes, only_missing=True)
             apply_elevation_catalog(engine, BACKEND_DIR / "data" / "east_lake_elevations.json")
             application.state.engine = engine
             yield

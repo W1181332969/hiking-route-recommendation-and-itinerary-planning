@@ -29,6 +29,8 @@ def main() -> None:
     alternatives.add_argument("file", type=Path)
     alternatives.add_argument("--manifest", type=Path, required=True)
     alternatives.add_argument("--export", type=Path, help="导出统一 JSON 或压缩 JSON")
+    alternatives.add_argument("--dem", type=Path, help="本地高程 GeoTIFF")
+    alternatives.add_argument("--dem-source", help="随路线保存的高程来源链接")
     catalog = subcommands.add_parser("osm-catalog", help="批量提取范围内的步道路段")
     catalog.add_argument("file", type=Path)
     catalog.add_argument("--bounds", type=float, nargs=4, required=True)
@@ -52,12 +54,6 @@ def main() -> None:
             from app.importers.osm_network import load_network_routes
 
             routes = load_network_routes(args.file, args.manifest)
-            if args.dem is not None:
-                from app.importers.elevation import with_elevation
-
-                if not args.dem_source:
-                    raise ValueError("使用 --dem 时需提供 --dem-source。")
-                routes = with_elevation(routes, args.dem, args.dem_source)
         elif args.kind == "osm-alternatives":
             from app.importers.osm_alternatives import load_alternatives
 
@@ -73,6 +69,13 @@ def main() -> None:
 
             print(json.dumps(discover_ways(args.file, tuple(args.bounds)), ensure_ascii=False, indent=2))
             return
+
+        if getattr(args, "dem", None) is not None:
+            from app.importers.elevation import with_elevation
+
+            if not args.dem_source:
+                raise ValueError("使用 --dem 时需提供 --dem-source。")
+            routes = with_elevation(routes, args.dem, args.dem_source)
 
         if getattr(args, "export", None) is not None:
             records = [route.model_dump_json(exclude_defaults=True) for route in routes]
