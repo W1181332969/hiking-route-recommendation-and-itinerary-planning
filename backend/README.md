@@ -36,6 +36,17 @@ Python 3.11+、FastAPI、SQLAlchemy、SQLite 和 Alembic。启动命令见[项�
 - 住宿点分别为沙湾村的东湖磨山青年旅社、森林公园西门附近的乐游苑。对应的路线节点是步行接驳点。公开资料用于核对住宿名称与位置，房态、营业时间和当天通行条件需在出发前确认。 [东湖磨山青年旅社](https://hotels.ctrip.com/hotels/107157210.html) · [乐游苑](https://hotels.ctrip.com/hotels/108798034.html)
 - 6 条公开里程的出处为[武汉市人民政府](https://www.wuhan.gov.cn/sy/whyw/202406/t20240625_2420046.shtml)和[武汉市发展改革委](https://fgw.wuhan.gov.cn/xwzx/mtgz/202001/t20200115_862157.html)。当前 4 条青溪路线的模拟数据明确标注，且保持在独立区域。
 
+### 批量提取步道路段
+
+项目另带 86 条从 Geofabrik 湖北 OSM 数据提取的步道路段，单段约 0.35–3.02 公里。提取器保留完整落在指定范围内的步道路段，过滤标为私有或条件通行的道路、普通自行车专用道、独立人行横道、重复轨迹等。原始 way 编号可点击回到 OSM 核对。只有路网记录的通行状态可供筛选，数据没有做过逐条现场踏勘或动态封路核验。
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.import_routes osm-catalog data/raw/hubei-latest.osm.pbf --bounds 30.504 114.35 30.598 114.46 --region 武汉东湖 --min-meters 350 --weather data/east_lake_weather.json --export data/raw/east_lake_catalog_review.json
+.\.venv\Scripts\python.exe -m scripts.import_routes curated data/raw/east_lake_catalog_review.json
+```
+
+OSM 数据更新后结果可能变化，导出后可复核。步道路段在推荐 API 里用 `include_catalog=true` 加入单日查询，始终排在可用的规划路线之后。多日推荐继续依赖单独核对过夜条件的路线。
+
 ## 页面使用的接口
 
 | 操作 | 接口 |
@@ -52,7 +63,7 @@ Python 3.11+、FastAPI、SQLAlchemy、SQLite 和 Alembic。启动命令见[项�
 
 | 要求 | 已实现与验证 |
 | --- | --- |
-| 性能 | 地图轨迹按需请求，大于 1 KB 的响应支持 gzip。本地 15 条路线、每个接口 100 次请求、并发 10，推荐 P95 约 163 ms，三日路线地图 P95 约 104 ms，满足本轮本地演示目标 P95 ≤ 300 ms。统计不含公网地图瓦片和天气响应。 |
+| 性能 | 地图轨迹按需请求，大于 1 KB 的响应支持 gzip。上一版 15 条规划路线、每个接口 100 次请求、并发 10，推荐 P95 约 163 ms，三日路线地图 P95 约 104 ms，满足本轮本地演示目标 P95 ≤ 300 ms。统计不含公网地图瓦片和天气响应。 |
 | 数据一致性 | 路线导入使用事务，校验路段顺序及轨迹端点。行程更新检查版本号，路线或轨迹修改后，旧行程继续使用保存时的快照。 |
 | 可用性 | 健康检查验证数据库连接，浏览器请求有超时提示。公网底图不可用时，可继续缩放已入库的轨迹。缺少坐标时展示文字提示。 |
 | 兼容性 | 用 Chromium 验证宽度 390 px 与桌面操作。地图库 Leaflet 1.9.4 随项目提供，底图只在打开地图时按视口请求。 [Leaflet](https://leafletjs.com/) · [OpenStreetMap 瓦片政策](https://operations.osmfoundation.org/policies/tiles/) |

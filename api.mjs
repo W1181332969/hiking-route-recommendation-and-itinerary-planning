@@ -53,7 +53,8 @@ const pathFor = (id) => '/itineraries/' + encodeURIComponent(id);
 const submit = (path, body) => request(path, { method: 'POST', body });
 
 export async function recommendRoutes(preferences, signal) {
-  return (await request('/recommendations', { method: 'POST', body: preferences, signal })).map(planView);
+  const path = preferences.days === 1 ? '/recommendations?include_catalog=true' : '/recommendations';
+  return (await request(path, { method: 'POST', body: preferences, signal })).map(planView);
 }
 
 export async function previewPlan(plan, campChanges, saved) {

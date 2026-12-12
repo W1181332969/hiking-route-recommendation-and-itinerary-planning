@@ -30,15 +30,18 @@ def describe(
     )
 
 
-def recommend(session: Session, preferences: Preferences) -> list[Plan]:
+def recommend(session: Session, preferences: Preferences, *, include_catalog: bool = False) -> list[Plan]:
     completed = completed_route_ids(session)
     results = []
-    for route in RouteRepository(session).list(preferences.region):
+    routes = RouteRepository(session).list(
+        preferences.region, include_catalog=include_catalog and preferences.days == 1, include_geometry=False
+    )
+    for route in routes:
         planner = ItineraryPlanner(route, preferences)
         days = planner.plan()
         if days:
             results.append(describe(planner, days, route.id in completed))
-    return sorted(results, key=lambda plan: (plan.score, plan.route_id))
+    return sorted(results, key=lambda plan: (plan.route.is_catalog_segment, plan.score, plan.route_id))
 
 
 def preview(session: Session, request: PlanRequest) -> tuple[Route, Plan]:

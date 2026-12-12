@@ -28,6 +28,7 @@ class RouteDisplay(BaseModel):
     name: str
     surface: str
     source_kind: Literal["demo", "published", "osm"]
+    is_catalog_segment: bool = False
     source_url: HttpUrl | None
     landmarks: list[str]
     weather_point: WeatherPoint | None

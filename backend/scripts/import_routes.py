@@ -24,6 +24,13 @@ def main() -> None:
     network.add_argument("--export", type=Path, help="导出统一 JSON 供复核")
     network.add_argument("--dem", type=Path, help="本地高程 GeoTIFF")
     network.add_argument("--dem-source", help="随路线保存的高程来源链接")
+    catalog = subcommands.add_parser("osm-catalog", help="批量提取范围内的步道路段")
+    catalog.add_argument("file", type=Path)
+    catalog.add_argument("--bounds", type=float, nargs=4, required=True)
+    catalog.add_argument("--region", required=True)
+    catalog.add_argument("--min-meters", type=int, default=350)
+    catalog.add_argument("--weather", type=Path, help="可选区域天气坐标 JSON")
+    catalog.add_argument("--export", type=Path, help="导出统一 JSON 供复核")
     candidates = subcommands.add_parser("osm-candidates", help="按坐标范围列出命名道路候选")
     candidates.add_argument("file", type=Path)
     candidates.add_argument("--bounds", type=float, nargs=4, required=True)
@@ -46,18 +53,23 @@ def main() -> None:
                 if not args.dem_source:
                     raise ValueError("使用 --dem 时需提供 --dem-source。")
                 routes = with_elevation(routes, args.dem, args.dem_source)
-            if args.export is not None:
-                args.export.write_text(json.dumps(
-                    [route.model_dump(mode="json") for route in routes], ensure_ascii=False, indent=2
-                ) + "\n", encoding="utf-8")
-                print(f"已导出 {len(routes)} 条路线。")
-                return
+        elif args.kind == "osm-catalog":
+            from app.domain.route import WeatherPoint
+            from app.importers.osm_catalog import load_catalog
+
+            weather = WeatherPoint.model_validate_json(args.weather.read_bytes()) if args.weather else None
+            routes = load_catalog(args.file, tuple(args.bounds), args.region, args.min_meters, weather)
         else:
             from app.importers.osm import discover_ways
 
             print(json.dumps(discover_ways(args.file, tuple(args.bounds)), ensure_ascii=False, indent=2))
             return
 
+        if getattr(args, "export", None) is not None:
+            records = [route.model_dump_json(exclude_defaults=True) for route in routes]
+            args.export.write_text("[\n" + ",\n".join(records) + "\n]\n", encoding="utf-8")
+            print(f"已导出 {len(routes)} 条路线。")
+            return
         engine = database_engine(Settings.from_environment().database)
         try:
             migrate(engine)

@@ -9,8 +9,8 @@ router = APIRouter(prefix="/api", tags=["planning"])
 
 
 @router.post("/recommendations")
-def recommend(preferences: Preferences, session: Database) -> list[Plan]:
-    return recommendation.recommend(session, preferences)
+def recommend(preferences: Preferences, session: Database, include_catalog: bool = False) -> list[Plan]:
+    return recommendation.recommend(session, preferences, include_catalog=include_catalog)
 
 
 @router.post("/plans/preview")

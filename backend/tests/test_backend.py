@@ -33,8 +33,8 @@ def test_standalone_api(database):
     with TestClient(create_app(Settings(database, None))) as client:
         assert client.get("/").status_code == 404
         routes = client.get("/api/routes", params={"region": "武汉东湖"}).json()
-        assert len(routes) == 11
-        assert len([route for route in routes if route["source_kind"] == "osm"]) == 5
+        assert len([route for route in routes if not route["is_catalog_segment"]]) == 11
+        assert len([route for route in routes if route["is_catalog_segment"]]) == 86
         assert all(route["source_url"] and route["weather_point"] for route in routes)
         assert client.get("/api/routes/shuxiang").json()["segments"][0]["ascent_meters"] is None
         assert client.get("/api/routes/missing").status_code == 404
@@ -242,3 +242,17 @@ def test_route_import_rejects_geometry_that_misses_node():
     route["segments"][0]["geometry"][0]["latitude"] += 0.001
     with pytest.raises(ValueError, match="轨迹端点"):
         Route.model_validate(route)
+
+
+def test_bulk_catalog_is_single_day_and_curated_candidates_rank_first(client):
+    preferences = dict(PREFERENCES, region="武汉东湖", mode="light", days=1, limit=8)
+    curated = client.post("/api/recommendations", json=preferences).json()
+    integrated = client.post("/api/recommendations?include_catalog=true", json=preferences).json()
+    assert [plan["route_id"] for plan in integrated[:len(curated)]] == [plan["route_id"] for plan in curated]
+    bulk = [plan for plan in integrated if plan["route"]["is_catalog_segment"]]
+    assert len(bulk) == 86
+    assert all(len(plan["days"]) == 1 and plan["days"][0]["night"] is None for plan in bulk)
+    points = client.get(f"/api/routes/{bulk[0]['route_id']}/map").json()
+    assert len(points["segments"][0]) >= 2
+    multi = client.post("/api/recommendations?include_catalog=true", json=dict(preferences, days=2)).json()
+    assert multi and all(not plan["route"]["is_catalog_segment"] for plan in multi)

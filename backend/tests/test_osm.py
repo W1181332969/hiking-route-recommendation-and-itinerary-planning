@@ -70,3 +70,27 @@ def test_network_import_routes_with_reverse_connection(tmp_path):
     path.write_text(json.dumps([selection]), encoding="utf-8")
     with pytest.raises(ValueError, match="未出现在"):
         load_network_routes(data, path)
+
+
+def test_bulk_import_filters_private_sidewalk_and_duplicate_geometry(tmp_path):
+    from app.importers.osm_catalog import load_catalog
+
+    data = tmp_path / "catalog.osm"
+    data.write_text(
+        """<osm version="0.6">
+        <node id="1" lat="30.55" lon="114.39"/>
+        <node id="2" lat="30.56" lon="114.39"/>
+        <node id="3" lat="30.57" lon="114.39"/>
+        <node id="4" lat="30.58" lon="114.39"/>
+        <way id="10"><nd ref="1"/><nd ref="2"/><tag k="highway" v="footway"/></way>
+        <way id="11"><nd ref="2"/><nd ref="1"/><tag k="highway" v="footway"/></way>
+        <way id="12"><nd ref="2"/><nd ref="3"/><tag k="highway" v="path"/><tag k="access" v="private"/></way>
+        <way id="13"><nd ref="3"/><nd ref="4"/><tag k="highway" v="footway"/><tag k="footway" v="sidewalk"/></way>
+        </osm>""",
+        encoding="utf-8",
+    )
+    result = load_catalog(data, (30.5, 114.3, 30.6, 114.5), "武汉东湖", 350)
+    assert [route.id for route in result] == ["osm-segment-10"]
+    assert result[0].is_catalog_segment
+    assert result[0].segments[0].geometry
+    assert result[0].nodes[0].overnight == []

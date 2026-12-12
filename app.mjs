@@ -1,6 +1,6 @@
 import { capacity, equipment, isCalendarDate, modeLabel } from './equipment.mjs';
 import { getSaved, listSaved, previewPlan, recommendRoutes, savePlan, updateSaved } from './api.mjs';
-import { closeRouteMap, openRouteMap, routeMapMarkup } from './route-map.mjs';
+import { closeRouteMap, openComparisonMap, openRouteMap, routeMapMarkup } from './route-map.mjs';
 import { loadForecast, planDates, sunProtection } from './forecast.mjs';
 
 const $ = (selector) => document.querySelector(selector);
@@ -11,7 +11,10 @@ const trip = $('#trip');
 const output = $('#results');
 const archive = $('#history');
 const screens = { settings: 'intro-heading', candidates: 'results-heading', trip: 'trip-heading', saved: 'saved-heading' };
+const CANDIDATE_PAGE_SIZE = 12;
 let suggestions = [];
+let candidatePage = 0;
+let displayedCandidates = [];
 let savedEntries = [];
 let page = { screen: 'settings' };
 let forecastRequest;
@@ -71,11 +74,54 @@ async function renderCandidates(data, signal) {
     output.innerHTML = `<p class="empty">${esc(error.message)}</p>`;
     return;
   }
-  output.innerHTML = suggestions.length ? `<p class="subtext">找到 ${suggestions.length} 条符合每日上限的路线</p><div class="cards">${suggestions.map((plan, index) => `
+  if (!suggestions.length) {
+    output.innerHTML = '<p class="empty">没有能同时满足天数、每日上限及逐晚过夜条件的路线。可以改选天数或徒步方式，或调整每日上限。</p>';
+    return;
+  }
+  candidatePage = 0;
+  output.innerHTML = `
+    <div class="candidate-filters">
+      <label>搜索路线<input type="search" id="candidate-search" placeholder="路线名或 OSM 编号"></label>
+      <label>数据范围<select id="candidate-filter">
+        <option value="all">全部候选</option>
+        <option value="routes">规划路线</option>
+        <option value="segments">OSM 自动提取路段</option>
+      </select></label>
+    </div>
+    <p id="candidate-count" class="subtext" role="status"></p>
+    <p id="candidate-map-actions"><button type="button" data-candidates="map">在地图上比较本页</button></p>
+    <section id="candidate-map-view" hidden>
+      <p class="subtext" id="candidate-map-note" role="status"></p>
+      <div class="route-map" id="candidate-map" role="region" aria-label="候选路线地图" hidden></div>
+    </section>
+    <div class="cards" id="candidate-cards"></div>
+    <div id="candidate-pages" class="actions" aria-label="候选路线分页"></div>`;
+  renderCandidatePage();
+}
+
+function renderCandidatePage() {
+  closeRouteMap();
+  $('#candidate-map-view').hidden = true;
+  const name = $('#candidate-search').value.trim().toLowerCase();
+  const filter = $('#candidate-filter').value;
+  const matching = suggestions.map((plan, index) => ({ plan, index })).filter(({ plan }) => {
+    const isSegment = plan.route.is_catalog_segment;
+    const matchesSource = filter === 'all' || (filter === 'segments' ? isSegment : !isSegment);
+    return matchesSource && plan.route.name.toLowerCase().includes(name);
+  });
+  const totalPages = Math.max(1, Math.ceil(matching.length / CANDIDATE_PAGE_SIZE));
+  candidatePage = Math.min(Math.max(candidatePage, 0), totalPages - 1);
+  const start = candidatePage * CANDIDATE_PAGE_SIZE;
+  displayedCandidates = matching.slice(start, start + CANDIDATE_PAGE_SIZE);
+  $('#candidate-count').textContent = `找到 ${matching.length} 条候选 · 第 ${candidatePage + 1} / ${totalPages} 页`;
+  $('#candidate-map-actions').hidden = !displayedCandidates.length;
+  $('#candidate-cards').innerHTML = displayedCandidates.map(({ plan, index }) => `
     <article class="candidate"><div><h3>${esc(plan.route.name)}</h3><p>${plan.km} 公里 · ${ascentLabel(plan.ascent)} · 单日最长约 ${minutes(plan.maxMinutes)}</p>
-    <p class="hint">${esc(plan.route.surface)} · ${sourceLabel[plan.route.sourceKind]}${plan.completed ? ' · 已走过，排序已调低' : ''}</p></div>
-    <div class="candidate-actions"><button data-route="${index}" type="button">查看行程</button><button data-route="${index}" data-view="map" type="button">路线地图</button><button data-route="${index}" data-view="equipment" type="button">装备清单</button></div></article>`).join('')}</div>`
-    : `<p class="empty">没有能同时满足天数、每日上限及逐晚过夜条件的路线。可以改选天数或徒步方式，或调整每日上限。</p>`;
+    <p class="hint">${esc(plan.route.surface)} · ${plan.route.is_catalog_segment ? '路网候选，通行状态待核对' : sourceLabel[plan.route.sourceKind]}${plan.completed ? ' · 已走过，排序已调低' : ''}</p></div>
+    <div class="candidate-actions"><button data-route="${index}" type="button">查看行程</button><button data-route="${index}" data-view="map" type="button">路线地图</button><button data-route="${index}" data-view="equipment" type="button">装备清单</button></div></article>`).join('') || '<p class="empty">没有匹配此搜索条件的路线。</p>';
+  $('#candidate-pages').innerHTML = totalPages > 1 ? `
+    <button type="button" data-candidates="previous" ${candidatePage === 0 ? 'disabled' : ''}>上一页</button>
+    <button type="button" data-candidates="next" ${candidatePage + 1 === totalPages ? 'disabled' : ''}>下一页</button>` : '';
 }
 
 function updateLimitMax() {
@@ -188,7 +234,9 @@ function tripContent(plan, view) {
   if (view === 'itinerary') return `
     ${preferences.novice ? '<p class="callout">新手提示：爬升和碎石路段会增加用时。估时包含休息。</p>' : ''}
     ${plan.ascent === null ? '<p class="hint">累计爬升待核实，用时先按里程估算。</p>' : ''}
-    ${route.sourceKind === 'osm' ? '<p class="hint">里程与爬升按地图资料估算。住宿接驳与房况请在出发前确认。</p>' : ''}
+    ${route.sourceKind === 'osm' ? `<p class="hint">${route.is_catalog_segment
+      ? '此路段由公开路网自动提取。现场通行和路况尚未核对。'
+      : '里程与爬升按地图资料估算。住宿接驳与房况请在出发前确认。'}</p>` : ''}
     <h2 id="itinerary-heading" tabindex="-1">逐日路线</h2><p class="hint" id="itinerary-note" role="status"></p><ol class="timeline">${dailyRows(plan)}</ol>
     ${route.landmarks ? `<p class="subtext">沿途地标 ${route.landmarks.map(esc).join('、')}</p>` : ''}`;
 
@@ -283,10 +331,33 @@ document.querySelectorAll('[data-screen]').forEach((button) => {
 document.querySelectorAll('[data-back]').forEach((button) => {
   button.addEventListener('click', () => window.history.back());
 });
+function viewCandidate(index, view = 'itinerary') {
+  navigate({ screen: 'trip', plan: suggestions[index], campChanges: [], view });
+}
+
+function changeCandidateFilter(event) {
+  if (!event.target.matches('#candidate-search, #candidate-filter')) return;
+  candidatePage = 0;
+  renderCandidatePage();
+}
+
+output.addEventListener('input', changeCandidateFilter);
+output.addEventListener('change', changeCandidateFilter);
 output.addEventListener('click', (event) => {
-  const button = event.target.closest('button[data-route]');
+  const button = event.target.closest('button');
   if (!button) return;
-  navigate({ screen: 'trip', plan: suggestions[Number(button.dataset.route)], campChanges: [], view: button.dataset.view ?? 'itinerary' });
+  if (button.dataset.route !== undefined) {
+    viewCandidate(Number(button.dataset.route), button.dataset.view);
+    return;
+  }
+  if (button.dataset.candidates === 'map') {
+    $('#candidate-map-view').hidden = false;
+    void openComparisonMap(displayedCandidates, (index) => viewCandidate(index, 'map'));
+  } else if (button.dataset.candidates) {
+    candidatePage += button.dataset.candidates === 'next' ? 1 : -1;
+    renderCandidatePage();
+    $('#candidate-count').scrollIntoView({ block: 'nearest' });
+  }
 });
 async function performAction(button, statusSelector, action) {
   const current = page;

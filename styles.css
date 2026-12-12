@@ -129,3 +129,7 @@ details button { margin-top: 5px; }
   border-radius: 50%; font-weight: bold; box-shadow: 0 1px 5px #0006;
 }
 .route-map { z-index: 0; }
+
+.candidate-filters { display: flex; flex-wrap: wrap; gap: 10px 16px; }
+.candidate-filters > label { flex: 1 1 12rem; }
+#candidate-map-view { margin-bottom: 16px; }

@@ -26,6 +26,15 @@ export function closeRouteMap() {
   active = undefined;
 }
 
+function createMap(element, onTileError) {
+  const map = L.map(element, { scrollWheelZoom: false, maxZoom: 19, zoomAnimation: false, fadeAnimation: false });
+  map.attributionControl.addAttribution(attribution);
+  L.control.scale({ imperial: false }).addTo(map);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 })
+    .on('tileerror', onTileError).addTo(map);
+  return map;
+}
+
 function marker(layer, point, label, text) {
   const icon = L.divIcon({ className: 'route-map-pin', html: label, iconSize: [30, 30], iconAnchor: [15, 15] });
   const popup = document.createElement('span');
@@ -97,14 +106,11 @@ export async function openRouteMap(plan, savedId) {
     }
 
     element.hidden = false;
-    const map = L.map(element, { scrollWheelZoom: false, maxZoom: 19, zoomAnimation: false, fadeAnimation: false });
-    state.map = map;
     status.textContent = hasTrack ? '按天着色。点击标记可查看起点、过夜点和终点。' : '仅显示已核对的路线节点。';
-    map.attributionControl.addAttribution(attribution);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 })
-      .on('tileerror', () => {
-        if (active === state) status.textContent = '地图底图暂不可用，仍可查看本地路线轨迹和节点。';
-      }).addTo(map);
+    const map = createMap(element, () => {
+      if (active === state) status.textContent = '地图底图暂不可用，仍可查看本地路线轨迹和节点。';
+    });
+    state.map = map;
     document.querySelector('#route-map-controls').hidden = !hasTrack;
     const legend = document.querySelector('#route-map-legend');
     let overlay = drawRoute(map, legend, plan, data, picker.value);
@@ -118,5 +124,60 @@ export async function openRouteMap(plan, savedId) {
       element.hidden = true;
       status.textContent = `地图暂不可用。${error.message}`;
     }
+  }
+}
+
+export async function openComparisonMap(candidates, onView) {
+  closeRouteMap();
+  const status = document.querySelector('#candidate-map-note');
+  const element = document.querySelector('#candidate-map');
+  const controller = new AbortController();
+  const state = { controller };
+  active = state;
+  element.hidden = true;
+  status.textContent = '正在加载本页候选轨迹…';
+  const tracks = await Promise.allSettled(candidates.map(async ({ plan, index }) => ({
+    plan, index, data: await getRouteMap(plan.route.id, null, controller.signal),
+  })));
+  if (active !== state) return;
+  const available = tracks
+    .filter((result) => result.status === 'fulfilled')
+    .map((result) => result.value)
+    .filter(({ data }) => data.segments.some((segment) => segment.length >= 2));
+  if (!available.length) {
+    status.textContent = tracks.some((result) => result.status === 'rejected')
+      ? '轨迹加载失败，请重试。' : '本页候选暂无可用的轨迹坐标。';
+    return;
+  }
+
+  try {
+    const count = `${available.length} / ${candidates.length} 条有可显示的轨迹`;
+    status.textContent = `${count}。点击地图上的路线可打开详情。`;
+    element.hidden = false;
+    const map = createMap(element, () => {
+      if (active === state) status.textContent = `${count}。底图暂不可用，仍可查看轨迹。`;
+    });
+    state.map = map;
+    const bounds = L.latLngBounds();
+    available.forEach(({ plan, index, data }, order) => {
+      const color = colors[order % colors.length];
+      const segments = data.segments.filter((segment) => segment.length >= 2);
+      const line = L.polyline(segments.map((segment) => segment.map(coordinates)), { color, weight: 5 }).addTo(map);
+      const popup = document.createElement('div');
+      const text = document.createElement('p');
+      text.textContent = `${plan.route.name} · ${plan.km.toFixed(2)} 公里`;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = '查看此路线';
+      button.addEventListener('click', () => onView(index));
+      popup.append(text, button);
+      line.bindPopup(popup);
+      bounds.extend(line.getBounds());
+    });
+    map.fitBounds(bounds, { padding: [24, 24], maxZoom: 16, animate: false });
+  } catch (error) {
+    closeRouteMap();
+    element.hidden = true;
+    status.textContent = `地图暂不可用。${error.message}`;
   }
 }

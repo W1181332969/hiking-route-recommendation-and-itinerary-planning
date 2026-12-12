@@ -5,7 +5,7 @@ from app.domain.route import Route
 from .models import ItineraryRow, NodeRow, OvernightRow, RouteRow, SegmentRow
 
 
-def route_data(row: RouteRow) -> Route:
+def route_data(row: RouteRow, *, include_geometry: bool = True) -> Route:
     return Route.model_validate({
         **row.details,
         "id": row.id,
@@ -14,7 +14,10 @@ def route_data(row: RouteRow) -> Route:
             {**node.details, "overnight": [option.details for option in node.overnight]}
             for node in row.nodes
         ],
-        "segments": [segment.details for segment in row.segments],
+        "segments": [
+            segment.details if include_geometry else {**segment.details, "geometry": []}
+            for segment in row.segments
+        ],
     })
 
 
@@ -26,11 +29,15 @@ class RouteRepository:
         row = self.session.get(RouteRow, route_id)
         return route_data(row) if row else None
 
-    def list(self, region: str | None = None) -> list[Route]:
+    def list(
+        self, region: str | None = None, *, include_catalog: bool = True, include_geometry: bool = True
+    ) -> list[Route]:
         query = select(RouteRow).order_by(RouteRow.id)
         if region is not None:
             query = query.where(RouteRow.region == region)
-        return [route_data(row) for row in self.session.scalars(query)]
+        if not include_catalog:
+            query = query.where(RouteRow.details["is_catalog_segment"].as_boolean().is_not(True))
+        return [route_data(row, include_geometry=include_geometry) for row in self.session.scalars(query)]
 
     def put(self, route: Route, *, only_missing: bool = False) -> bool:
         row = self.session.get(RouteRow, route.id)
