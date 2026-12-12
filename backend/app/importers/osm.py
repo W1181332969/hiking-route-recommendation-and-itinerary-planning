@@ -46,7 +46,7 @@ def _is_walkable_candidate(tags) -> bool:
     }
 
 
-def _length_meters(points: tuple[Point, ...]) -> int:
+def _length_meters(points: tuple[Point, ...], *, rounded: bool = True) -> int | float:
     meters = 0.0
     for start, end in pairwise(points):
         a, b = radians(start.latitude), radians(end.latitude)
@@ -54,7 +54,7 @@ def _length_meters(points: tuple[Point, ...]) -> int:
         dx = radians(end.longitude - start.longitude)
         haversine = sin(dy / 2) ** 2 + cos(a) * cos(b) * sin(dx / 2) ** 2
         meters += 2 * 6371008.8 * asin(sqrt(min(1.0, haversine)))
-    return round(meters)
+    return round(meters) if rounded else meters
 
 
 def _read_ways(path: Path, selected: set[int]) -> dict[int, Way]:

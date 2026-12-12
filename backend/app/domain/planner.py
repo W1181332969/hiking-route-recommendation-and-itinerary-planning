@@ -31,6 +31,7 @@ class Day:
     ascent_meters: int | None
     estimated_minutes: int
     night: str | None = None
+    rough: bool = False
 
 
 @dataclass(frozen=True)
@@ -60,9 +61,10 @@ class ItineraryPlanner:
         ascent = sum(known) if len(known) == len(spans) else None
         speed = 3 if self.preferences.novice else 4.2
         load = 1.18 if self.preferences.mode == "heavy" else 1
-        surface = 1.12 if any(span.rough for span in spans) else 1
+        rough = any(span.rough for span in spans)
+        surface = 1.12 if rough else 1
         minutes = ceil(((distance / 1000 / speed + (ascent or 0) / 500) * load * surface * 60 + 12) / 5) * 5
-        return Day(start, end, self.route.nodes[start].name, self.route.nodes[end].name, distance, ascent, minutes, night)
+        return Day(start, end, self.route.nodes[start].name, self.route.nodes[end].name, distance, ascent, minutes, night, rough)
 
     def within_limit(self, day: Day) -> bool:
         if self.preferences.unit == "hours":

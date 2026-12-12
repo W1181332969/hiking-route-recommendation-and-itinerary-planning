@@ -1,7 +1,10 @@
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
 
 from app.domain.planner import CampAlternative, Day, Preferences
-from app.domain.route import RouteId
+
+from app.domain.route import RouteId, WeatherDay, WeatherPoint
 
 
 class Input(BaseModel):
@@ -19,7 +22,26 @@ class PlanRequest(Input):
     camp_changes: list[CampChange] = Field(default_factory=list, max_length=50)
 
 
+class RouteDisplay(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: RouteId
+    name: str
+    surface: str
+    source_kind: Literal["demo", "published", "osm"]
+    source_url: HttpUrl | None
+    landmarks: list[str]
+    weather_point: WeatherPoint | None
+    demo_forecast: list[WeatherDay]
+
+    class Node(BaseModel):
+        model_config = ConfigDict(from_attributes=True)
+        name: str
+
+    nodes: list[Node]
+
+
 class Plan(BaseModel):
+    route: RouteDisplay
     route_id: RouteId
     route_name: str
     preferences: Preferences
@@ -39,13 +61,21 @@ class SavedItinerary(BaseModel):
     plan: Plan
 
 
+class SavedPreviewRequest(Input):
+    revision: int = Field(ge=1)
+    camp_changes: list[CampChange] = Field(min_length=1, max_length=50)
+
+
 class ItineraryUpdate(Input):
     revision: int = Field(ge=1)
     camp_change: CampChange | None = None
+    camp_changes: list[CampChange] = Field(default_factory=list, max_length=50)
     completed: bool | None = None
 
     @model_validator(mode="after")
     def has_changes(self) -> "ItineraryUpdate":
-        if self.camp_change is None and self.completed is None:
+        if self.camp_change is not None and self.camp_changes:
+            raise ValueError("请选择一种营地调整提交方式。")
+        if self.camp_change is None and not self.camp_changes and self.completed is None:
             raise ValueError("至少提供一项要更新的内容。")
         return self

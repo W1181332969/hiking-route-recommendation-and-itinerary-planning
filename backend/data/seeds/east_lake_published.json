@@ -6,8 +6,26 @@
     "surface": "绿道",
     "source_kind": "published",
     "source_url": "https://fgw.wuhan.gov.cn/xwzx/mtgz/202001/t20200115_862157.html",
-    "nodes": [{"name": "磨山挹翠"}, {"name": "梨园广场"}],
-    "segments": [{"start_index": 0, "end_index": 1, "distance_meters": 6000}]
+    "nodes": [
+      {
+        "name": "磨山挹翠"
+      },
+      {
+        "name": "梨园广场"
+      }
+    ],
+    "segments": [
+      {
+        "start_index": 0,
+        "end_index": 1,
+        "distance_meters": 6000
+      }
+    ],
+    "weather_point": {
+      "latitude": 30.539828,
+      "longitude": 114.405643,
+      "timezone": "Asia/Shanghai"
+    }
   },
   {
     "id": "east-lake-hushan",
@@ -16,8 +34,28 @@
     "surface": "绿道",
     "source_kind": "published",
     "source_url": "https://fgw.wuhan.gov.cn/xwzx/mtgz/202001/t20200115_862157.html",
-    "landmarks": ["梅园"],
-    "nodes": [{"name": "风光村"}, {"name": "森林公园"}],
-    "segments": [{"start_index": 0, "end_index": 1, "distance_meters": 20280}]
+    "landmarks": [
+      "梅园"
+    ],
+    "nodes": [
+      {
+        "name": "风光村"
+      },
+      {
+        "name": "森林公园"
+      }
+    ],
+    "segments": [
+      {
+        "start_index": 0,
+        "end_index": 1,
+        "distance_meters": 20280
+      }
+    ],
+    "weather_point": {
+      "latitude": 30.539828,
+      "longitude": 114.405643,
+      "timezone": "Asia/Shanghai"
+    }
   }
 ]

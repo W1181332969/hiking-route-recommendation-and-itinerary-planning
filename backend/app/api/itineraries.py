@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException
 
-from app.schemas import ItineraryUpdate, PlanRequest, SavedItinerary
+from app.schemas import ItineraryUpdate, Plan, PlanRequest, SavedItinerary, SavedPreviewRequest
 from app.services import itinerary
 from .dependencies import Database
 
@@ -28,6 +28,18 @@ def get(itinerary_id: str, session: Database) -> SavedItinerary:
         return itinerary.get(session, itinerary_id)
     except LookupError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
+
+
+@router.post("/{itinerary_id}/preview")
+def preview(itinerary_id: str, request: SavedPreviewRequest, session: Database) -> Plan:
+    try:
+        return itinerary.preview_saved(session, itinerary_id, request.revision, request.camp_changes)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except itinerary.ItineraryConflict as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
 
 
 @router.patch("/{itinerary_id}")

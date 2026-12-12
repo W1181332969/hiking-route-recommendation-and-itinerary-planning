@@ -39,3 +39,34 @@ def test_osm_discovers_and_joins_ways_in_travel_order(tmp_path):
     path.write_text(json.dumps([dict(selection, way_ids=[10, 99])]), encoding="utf-8")
     with pytest.raises(ValueError, match="99"):
         load_osm(data, path)
+
+
+def test_network_import_routes_with_reverse_connection(tmp_path):
+    from app.importers.osm_network import load_network_routes
+
+    data = tmp_path / "network.osm"
+    data.write_text(
+        """<osm version="0.6">
+        <node id="1" lat="30.55" lon="114.39"/>
+        <node id="2" lat="30.56" lon="114.39"/>
+        <node id="3" lat="30.57" lon="114.39"/>
+        <way id="10"><nd ref="1"/><nd ref="2"/><tag k="highway" v="footway"/></way>
+        <way id="11"><nd ref="3"/><nd ref="2"/><tag k="highway" v="footway"/></way>
+        </osm>""",
+        encoding="utf-8",
+    )
+    path = tmp_path / "network.json"
+    selection = {
+        "id": "connected", "name": "示例路线", "region": "武汉东湖", "surface": "步行道",
+        "bounds": [30.5, 114.3, 30.6, 114.5],
+        "waypoints": [{"osm_node_id": node, "name": str(node)} for node in [1, 2, 3]],
+    }
+    path.write_text(json.dumps([selection]), encoding="utf-8")
+    model = load_network_routes(data, path)[0]
+    assert len(model.segments) == 2
+    assert model.segments[0].geometry[-1] == model.segments[1].geometry[0]
+    assert model.segments[1].geometry[-1].latitude == 30.57
+    selection["bounds"] = [30.5, 114.4, 30.6, 114.5]
+    path.write_text(json.dumps([selection]), encoding="utf-8")
+    with pytest.raises(ValueError, match="未出现在"):
+        load_network_routes(data, path)

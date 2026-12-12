@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from app.domain.planner import Day, ItineraryPlanner, Preferences
 from app.domain.route import Route
 from app.persistence.repositories import RouteRepository, completed_route_ids
-from app.schemas import Plan, PlanRequest
+from app.schemas import Plan, PlanRequest, RouteDisplay
 
 
 class RouteNotFound(LookupError):
@@ -16,6 +16,7 @@ def describe(
     peak = max(day.estimated_minutes for day in days)
     minutes = sum(day.estimated_minutes for day in days)
     return Plan(
+        route=RouteDisplay.model_validate(planner.route),
         route_id=planner.route.id,
         route_name=planner.route.name,
         preferences=planner.preferences,

@@ -33,12 +33,12 @@ def test_standalone_api(database):
     with TestClient(create_app(Settings(database, None))) as client:
         assert client.get("/").status_code == 404
         routes = client.get("/api/routes", params={"region": "武汉东湖"}).json()
-        assert {route["id"] for route in routes} == {"shuxiang", "east-lake-huzhong", "east-lake-hushan"}
+        assert {route["id"] for route in routes} == {"shuxiang", "east-lake-huzhong", "east-lake-hushan", "east-lake-botanical-forest"}
         assert client.get("/api/routes/shuxiang").json()["segments"][0]["ascent_meters"] is None
         assert client.get("/api/routes/missing").status_code == 404
 
 
-def test_legacy_uses_database_and_original_page(client, database):
+def test_frontend_reads_new_routes_through_api(client, database):
     frontend = BACKEND_DIR.parent
     assert client.get("/").content == (frontend / "index.template.html").read_bytes()
     assert client.get("/app.mjs").content == (frontend / "app.mjs").read_bytes()
@@ -49,10 +49,11 @@ def test_legacy_uses_database_and_original_page(client, database):
         import_routes(engine, [new_route])
     finally:
         engine.dispose()
-    module = client.get("/routes.mjs")
-    assert module.headers["cache-control"] == "no-store"
-    assert '"id": "additional-east-lake"' in module.text
-    assert '"id": "additional-east-lake"' not in (frontend / "routes.mjs").read_text(encoding="utf-8")
+    assert client.get("/api.mjs").status_code == 200
+    preferences = dict(PREFERENCES, region="武汉东湖", mode="light", days=1, limit=8)
+    suggestions = client.post("/api/recommendations", json=preferences).json()
+    assert "additional-east-lake" in {plan["route_id"] for plan in suggestions}
+    assert client.get("/routes.mjs").status_code == 404
     assert client.get("/data/seeds/original_routes.json").status_code == 404
 
 
@@ -61,10 +62,10 @@ def test_sourced_single_day_and_limit(client):
     response = client.post("/api/recommendations", json=preferences)
     assert response.status_code == 200
     results = response.json()
-    assert [result["route_id"] for result in results] == ["shuxiang", "east-lake-huzhong"]
+    assert {"shuxiang", "east-lake-huzhong"} <= {result["route_id"] for result in results}
     assert results[0]["estimated_without_full_ascent"]
     assert results[0]["days"][0]["night"] is None
-    assert client.post("/api/recommendations", json=dict(preferences, days=2)).json() == []
+    assert client.post("/api/recommendations", json=dict(preferences, days=2, mode="heavy")).json() == []
     assert client.post("/api/recommendations", json=dict(preferences, limit=1)).json() == []
 
 
@@ -98,7 +99,10 @@ def test_camp_preview_save_reopen_and_completion(client, database):
     assert saved.status_code == 201
     itinerary = saved.json()
     url = f"/api/itineraries/{itinerary['id']}"
-    updated = client.patch(url, json={"revision": 1, "camp_change": change}).json()
+    preview_saved = client.post(url + "/preview", json={"revision": 1, "camp_changes": [change]})
+    assert preview_saved.json()["days"] == preview["days"]
+    assert client.get(url).json()["plan"]["days"] == best["days"]
+    updated = client.patch(url, json={"revision": 1, "camp_changes": [change]}).json()
     assert updated["revision"] == 2
     assert updated["plan"]["days"] == preview["days"]
     assert client.patch(url, json={"revision": 1, "completed": True}).status_code == 409
@@ -134,3 +138,63 @@ def test_validates_complete_batch_before_import(client, database):
             Route.model_validate(invalid)
     finally:
         engine.dispose()
+
+
+def test_east_lake_real_two_day_plan_saves_and_reopens(client):
+    preferences = dict(PREFERENCES, region="武汉东湖", mode="light", days=2, limit=8)
+    result = client.post("/api/recommendations", json=preferences)
+    assert result.status_code == 200
+    plans = result.json()
+    assert [plan["route_id"] for plan in plans] == ["east-lake-botanical-forest"]
+    plan = plans[0]
+    assert plan["route"]["source_kind"] == "osm"
+    assert plan["route"]["weather_point"] is not None
+    first, second = plan["days"]
+    assert first["end"] == second["start"]
+    assert "乐游苑" in first["night"]
+    assert second["night"] is None
+    assert first["ascent_meters"] is not None
+    assert second["ascent_meters"] is not None
+    saved = client.post("/api/itineraries", json={"route_id": plan["route_id"], "preferences": preferences})
+    assert saved.status_code == 201
+    itinerary = saved.json()
+    assert client.get("/api/itineraries/" + itinerary["id"]).json() == itinerary
+
+
+def test_migration_backfills_weather_and_preserves_old_saved_plan(database):
+    from alembic import command
+    from alembic.config import Config
+
+    from app.persistence.models import ItineraryRow
+    from app.schemas import PlanRequest
+    from app.services.itinerary import save
+
+    engine = database_engine(database)
+    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    config.attributes["engine"] = engine
+    try:
+        command.upgrade(config, "0001")
+        before = load_curated(BACKEND_DIR / "data/seeds/east_lake_published.json")[0]
+        route = before.model_copy(update={"weather_point": None})
+        import_routes(engine, [route])
+        preferences = dict(PREFERENCES, region="武汉东湖", days=1, mode="light", limit=10)
+        with Session(engine) as session:
+            entry = save(session, PlanRequest(route_id=route.id, preferences=preferences))
+            row = session.get(ItineraryRow, entry.id)
+            old_plan = row.plan
+            for day in old_plan["days"]:
+                day.pop("rough")
+            row.plan = dict(old_plan)
+            from sqlalchemy.orm.attributes import flag_modified
+            flag_modified(row, "plan")
+            session.commit()
+    finally:
+        engine.dispose()
+
+    with TestClient(create_app(Settings(database, None))) as client:
+        current = client.get(f"/api/routes/{route.id}").json()
+        assert current["weather_point"] == before.weather_point.model_dump()
+        saved = client.get(f"/api/itineraries/{entry.id}").json()["plan"]
+        assert saved["route"]["weather_point"] == current["weather_point"]
+        assert saved["days"][0]["distance_meters"] == entry.plan.days[0].distance_meters
+        assert saved["days"][0]["rough"] is False

@@ -1,0 +1,84 @@
+async function request(path, { method = 'GET', body, signal } = {}) {
+  try {
+    const response = await fetch('/api' + path, {
+      method,
+      signal,
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (!response.ok) {
+      const { detail } = await response.json().catch(() => ({}));
+      if (response.status === 409) throw new Error('行程已在另一处更新，请从「我的行程」重新打开。');
+      throw new Error(typeof detail === 'string' ? detail : '请求失败，请检查出行条件后重试。');
+    }
+    return await response.json();
+  } catch (error) {
+    if (error instanceof TypeError) throw new Error('无法连接后端，请确认本地服务正在运行。');
+    throw error;
+  }
+}
+
+function dayView(day) {
+  return {
+    from: day.start_index, to: day.end_index, start: day.start, end: day.end,
+    km: day.distance_meters / 1000, ascent: day.ascent_meters, minutes: day.estimated_minutes,
+    rough: day.rough, night: day.night,
+  };
+}
+
+function planView(plan) {
+  const route = {
+    ...plan.route, source: plan.route.source_url, sourceKind: plan.route.source_kind,
+    weatherPoint: plan.route.weather_point, demoForecast: plan.route.demo_forecast,
+  };
+  const trail = plan.days.map(dayView);
+  if (plan.preferences.mode === 'heavy') {
+    trail.slice(0, -1).forEach((day, index) => {
+      day.alternatives = plan.alternatives[index].map((option) => ({
+        status: option.node_index < day.to ? '进度落后' : '进度超前',
+        name: option.name, today: dayView(option.today), next: dayView(option.tomorrow),
+      }));
+    });
+  }
+  return {
+    route, preferences: plan.preferences, trail, km: plan.total_distance_meters / 1000,
+    ascent: plan.estimated_without_full_ascent ? null : trail.reduce((total, day) => total + day.ascent, 0),
+    maxMinutes: plan.peak_minutes, completed: plan.completed_before,
+  };
+}
+
+const savedView = (entry) => ({ ...entry, plan: planView(entry.plan) });
+const pathFor = (id) => '/itineraries/' + encodeURIComponent(id);
+const submit = (path, body) => request(path, { method: 'POST', body });
+
+export async function recommendRoutes(preferences, signal) {
+  return (await request('/recommendations', { method: 'POST', body: preferences, signal })).map(planView);
+}
+
+export async function previewPlan(plan, campChanges, saved) {
+  const data = saved
+    ? await submit(pathFor(saved.id) + '/preview', { revision: saved.revision, camp_changes: campChanges })
+    : await submit('/plans/preview', { route_id: plan.route.id, preferences: plan.preferences, camp_changes: campChanges });
+  return planView(data);
+}
+
+export async function savePlan(plan, campChanges, saved) {
+  if (saved) return updateSaved(saved, { camp_changes: campChanges });
+  return savedView(await submit('/itineraries', {
+    route_id: plan.route.id, preferences: plan.preferences, camp_changes: campChanges,
+  }));
+}
+
+export async function updateSaved(saved, fields) {
+  return savedView(await request(pathFor(saved.id), {
+    method: 'PATCH', body: { revision: saved.revision, ...fields },
+  }));
+}
+
+export async function getSaved(id) {
+  return savedView(await request(pathFor(id)));
+}
+
+export async function listSaved(signal) {
+  return (await request('/itineraries', { signal })).map(savedView);
+}

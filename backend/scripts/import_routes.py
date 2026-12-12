@@ -18,6 +18,12 @@ def main() -> None:
     osm = subcommands.add_parser("osm", help="从本地 OSM 提取包按清单导入")
     osm.add_argument("file", type=Path)
     osm.add_argument("--manifest", type=Path, required=True)
+    network = subcommands.add_parser("osm-network", help="按已核对的节点批量生成步行路线")
+    network.add_argument("file", type=Path)
+    network.add_argument("--manifest", type=Path, required=True)
+    network.add_argument("--export", type=Path, help="导出统一 JSON 供复核")
+    network.add_argument("--dem", type=Path, help="本地高程 GeoTIFF")
+    network.add_argument("--dem-source", help="随路线保存的高程来源链接")
     candidates = subcommands.add_parser("osm-candidates", help="按坐标范围列出命名道路候选")
     candidates.add_argument("file", type=Path)
     candidates.add_argument("--bounds", type=float, nargs=4, required=True)
@@ -30,6 +36,22 @@ def main() -> None:
             from app.importers.osm import load_osm
 
             routes = load_osm(args.file, args.manifest)
+        elif args.kind == "osm-network":
+            from app.importers.osm_network import load_network_routes
+
+            routes = load_network_routes(args.file, args.manifest)
+            if args.dem is not None:
+                from app.importers.elevation import with_elevation
+
+                if not args.dem_source:
+                    raise ValueError("使用 --dem 时需提供 --dem-source。")
+                routes = with_elevation(routes, args.dem, args.dem_source)
+            if args.export is not None:
+                args.export.write_text(json.dumps(
+                    [route.model_dump(mode="json") for route in routes], ensure_ascii=False, indent=2
+                ) + "\n", encoding="utf-8")
+                print(f"已导出 {len(routes)} 条路线。")
+                return
         else:
             from app.importers.osm import discover_ways
 
@@ -45,9 +67,10 @@ def main() -> None:
     except (OSError, RuntimeError, ValueError) as error:
         parser.exit(2, f"导入失败：{error}\n")
     except ModuleNotFoundError as error:
-        if error.name != "osmium":
+        if error.name not in {"osmium", "rasterio"}:
             raise
-        parser.exit(2, "读取 OSM 文件需要安装可选依赖：python -m pip install -e '.[osm]'\n")
+        extra = "osm" if error.name == "osmium" else "elevation"
+        parser.exit(2, f"请安装所需的可选依赖：python -m pip install -e '.[{extra}]'\n")
     print(f"已导入 {count} 条路线。")
 
 

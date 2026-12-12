@@ -7,7 +7,7 @@ from sqlalchemy.orm.exc import StaleDataError
 from app.domain.planner import ItineraryPlanner
 from app.domain.route import Route
 from app.persistence.models import ItineraryRow
-from app.schemas import ItineraryUpdate, Plan, PlanRequest, SavedItinerary
+from app.schemas import CampChange, ItineraryUpdate, Plan, PlanRequest, SavedItinerary
 from .recommendation import describe, preview
 
 
@@ -15,10 +15,46 @@ class ItineraryConflict(ValueError):
     pass
 
 
+def _saved_plan(row: ItineraryRow) -> Plan:
+    plan = {**row.plan, "route": row.route_snapshot}
+    segments = row.route_snapshot["segments"]
+
+    def restore_rough(day: dict) -> dict:
+        return {
+            "rough": any(segment["rough"] for segment in segments[day["start_index"]:day["end_index"]]),
+            **day,
+        }
+
+    plan["days"] = [restore_rough(day) for day in plan["days"]]
+    plan["alternatives"] = [
+        [{**option, "today": restore_rough(option["today"]), "tomorrow": restore_rough(option["tomorrow"])}
+         for option in options]
+        for options in plan["alternatives"]
+    ]
+    return Plan.model_validate(plan)
+
+
 def _view(row: ItineraryRow) -> SavedItinerary:
     return SavedItinerary(
-        id=row.id, revision=row.revision, completed=row.completed, plan=Plan.model_validate(row.plan)
+        id=row.id, revision=row.revision, completed=row.completed, plan=_saved_plan(row)
     )
+
+
+def _adjust(row: ItineraryRow, changes: list[CampChange]) -> Plan:
+    plan = _saved_plan(row)
+    route = Route.model_validate(row.route_snapshot)
+    planner = ItineraryPlanner(route, plan.preferences)
+    days = plan.days
+    for change in changes:
+        days = planner.change_camp(days, change.day_index, change.node_index)
+    return describe(planner, days, plan.completed_before)
+
+
+def preview_saved(session: Session, itinerary_id: str, revision: int, changes: list[CampChange]) -> Plan:
+    row = _get(session, itinerary_id)
+    if row.revision != revision:
+        raise ItineraryConflict("行程已经更新，请重新读取。")
+    return _adjust(row, changes)
 
 
 def _get(session: Session, itinerary_id: str) -> ItineraryRow:
@@ -34,7 +70,7 @@ def save(session: Session, request: PlanRequest) -> SavedItinerary:
         id=uuid4().hex,
         route_id=route.id,
         route_snapshot=route.model_dump(mode="json"),
-        plan=plan.model_dump(mode="json"),
+        plan=plan.model_dump(mode="json", exclude={"route"}),
     )
     session.add(row)
     session.flush()
@@ -55,13 +91,9 @@ def update(session: Session, itinerary_id: str, request: ItineraryUpdate) -> Sav
     row = _get(session, itinerary_id)
     if row.revision != request.revision:
         raise ItineraryConflict("行程已经更新，请重新读取。")
-    if request.camp_change is not None:
-        plan = Plan.model_validate(row.plan)
-        route = Route.model_validate(row.route_snapshot)
-        planner = ItineraryPlanner(route, plan.preferences)
-        change = request.camp_change
-        days = planner.change_camp(plan.days, change.day_index, change.node_index)
-        row.plan = describe(planner, days, plan.completed_before).model_dump(mode="json")
+    changes = [request.camp_change] if request.camp_change is not None else request.camp_changes
+    if changes:
+        row.plan = _adjust(row, changes).model_dump(mode="json", exclude={"route"})
     if request.completed is not None:
         row.completed = request.completed
 

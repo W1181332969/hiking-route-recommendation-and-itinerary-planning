@@ -1,0 +1,31 @@
+[
+  {
+    "id": "east-lake-botanical-forest",
+    "name": "东湖植物园至森林公园两日步行线",
+    "region": "武汉东湖",
+    "surface": "公开路网组合，包含绿道、景区步道及接驳道路",
+    "bounds": [30.503, 114.382, 30.560, 114.454],
+    "weather_point": { "latitude": 30.539828, "longitude": 114.405643, "timezone": "Asia/Shanghai" },
+    "source_references": [
+      "https://www.whdonghu.gov.cn/ztzl_6323/wlzl/202601/t20260122_2716447.shtml",
+      "https://hotels.ctrip.com/hotels/108798034.html",
+      "https://m.wuhan.com/xinwen/76337.html"
+    ],
+    "waypoints": [
+      { "osm_node_id": 13807376452, "name": "植物园路 · 武汉植物园站附近" },
+      {
+        "osm_node_id": 13669105425,
+        "name": "马鞍山森林公园西门驿站附近",
+        "overnight": [
+          {
+            "kind": "lodging",
+            "name": "乐游苑（西门附近，另有短距离步行）",
+            "source_url": "https://hotels.ctrip.com/hotels/108798034.html",
+            "verified": true
+          }
+        ]
+      },
+      { "osm_node_id": 10011888587, "name": "珞喻东路北侧步道 · 森林公园站附近" }
+    ]
+  }
+]

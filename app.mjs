@@ -1,4 +1,5 @@
-import { applyCampAlternative, capacity, equipment, isCalendarDate, modeLabel, recommend, sameItinerary } from './planner.mjs';
+import { capacity, equipment, isCalendarDate, modeLabel } from './equipment.mjs';
+import { getSaved, listSaved, previewPlan, recommendRoutes, savePlan, updateSaved } from './api.mjs';
 import { loadForecast, planDates, sunProtection } from './forecast.mjs';
 
 const $ = (selector) => document.querySelector(selector);
@@ -9,29 +10,12 @@ const trip = $('#trip');
 const output = $('#results');
 const archive = $('#history');
 const screens = { settings: 'intro-heading', candidates: 'results-heading', trip: 'trip-heading', saved: 'saved-heading' };
-const storageKey = 'course-hiking-mvp-v1';
-const emptyArchive = { saved: null, completed: {} };
-let storageAvailable = true;
-let database;
-try {
-  database = JSON.parse(localStorage.getItem(storageKey)) ?? emptyArchive;
-} catch {
-  database = emptyArchive;
-  storageAvailable = false;
-}
 let suggestions = [];
+let savedEntries = [];
 let page = { screen: 'settings' };
 let forecastRequest;
-
-function persist() {
-  try {
-    localStorage.setItem(storageKey, JSON.stringify(database));
-    return true;
-  } catch {
-    storageAvailable = false;
-    return false;
-  }
-}
+let screenRequest;
+let busyPage;
 
 const esc = (input) => String(input).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const minutes = (value) => `${Math.floor(value / 60) ? `${Math.floor(value / 60)} 小时 ` : ''}${value % 60 ? `${value % 60} 分` : ''}`.trim();
@@ -45,16 +29,19 @@ const forecastKey = (plan) => [plan.route.id, plan.preferences.date, plan.prefer
 
 function weatherFor(plan) {
   if (plan.route.weatherPoint) return forecastRequest?.key === forecastKey(plan) ? forecastRequest : { rows: [] };
-  const rows = (plan.route.demoForecast ?? (plan.route.dailyWeather ? [plan.route.dailyWeather] : [])).slice(0, plan.trail.length);
+  if (plan.route.sourceKind !== 'demo') {
+    return { rows: [], status: '这条路线暂无可用的天气参考点。' };
+  }
+  const rows = (plan.route.demoForecast ?? []).slice(0, plan.trail.length);
   return { rows, status: rows.length ? '模拟天气，仅用于课程演示。' : '这条模拟路线暂无天气资料。' };
 }
 
 async function refreshForecast(plan) {
-  const request = { key: forecastKey(plan), rows: [], status: '正在查询武汉东湖参考点的天气预报…' };
+  const request = { key: forecastKey(plan), rows: [], status: '正在查询区域参考点的天气预报…' };
   forecastRequest = request;
   try {
     request.rows = await loadForecast(plan.route.weatherPoint, planDates(plan.preferences), localDate(new Date()));
-    request.status = request.rows.some(Boolean) ? '武汉东湖参考点预报，沿途天气可能不同。' : '所选日期暂无预报。服务最多提供未来 16 天的资料。';
+    request.status = request.rows.some(Boolean) ? '区域参考点预报，沿途天气可能不同。' : '所选日期暂无预报。服务最多提供未来 16 天的资料。';
   } catch {
     request.status = '天气查询失败。请检查网络后重试。';
   }
@@ -66,15 +53,19 @@ async function refreshForecast(plan) {
   if (restoreRefreshFocus) $('#refresh-weather')?.focus({ preventScroll: true });
 }
 
-function renderCandidates(data) {
-  $('#route-region').textContent = data.region;
+async function renderCandidates(data, signal) {
+  $('#route-region').textContent = data.region === '青溪演示区' ? '青溪算法演示区' : data.region;
+  suggestions = [];
+  output.textContent = '正在查询路线…';
   try {
-    suggestions = recommend({
+    const results = await recommendRoutes({
       mode: data.mode, region: data.region, date: data.date, days: Number(data.days),
       novice: data.experience === 'novice', limit: Number(data.limit), unit: data.unit,
-    }, Object.keys(database.completed));
+    }, signal);
+    if (signal.aborted) return;
+    suggestions = results;
   } catch (error) {
-    suggestions = [];
+    if (signal.aborted) return;
     output.innerHTML = `<p class="empty">${esc(error.message)}</p>`;
     return;
   }
@@ -82,7 +73,7 @@ function renderCandidates(data) {
     <article class="candidate"><div><h3>${esc(plan.route.name)}</h3><p>${plan.km} 公里 · ${ascentLabel(plan.ascent)} · 单日最长约 ${minutes(plan.maxMinutes)}</p>
     <p class="hint">${esc(plan.route.surface)}${plan.completed ? ' · 已走过，排序已调低' : ''}</p></div>
     <div class="candidate-actions"><button data-route="${index}" type="button">查看行程</button><button data-route="${index}" data-view="equipment" type="button">装备清单</button></div></article>`).join('')}</div>`
-    : `<p class="empty">${data.region === '武汉东湖' && data.days !== '1' ? '武汉东湖目前收录了单日书香道。改为 1 天即可查看候选路线。' : '没有能同时满足天数、每日上限及逐晚过夜条件的路线。可以改选天数或徒步方式，或调整每日上限。'}</p>`;
+    : `<p class="empty">没有能同时满足天数、每日上限及逐晚过夜条件的路线。可以改选天数或徒步方式，或调整每日上限。</p>`;
 }
 
 function updateLimitMax() {
@@ -118,15 +109,17 @@ function validateDate() {
 }
 
 function showPage(destination) {
+  screenRequest?.abort();
+  screenRequest = new AbortController();
   page = destination;
   if (page.screen === 'settings' && page.fields) restoreSettings(page.fields);
-  if (page.screen === 'candidates') renderCandidates(page.fields);
+  if (page.screen === 'candidates') void renderCandidates(page.fields, screenRequest.signal);
   if (page.screen === 'trip') {
     $('#trip-back').textContent = page.fromArchive ? '← 返回我的行程' : '← 返回候选路线';
     if (page.plan.route.weatherPoint && forecastRequest?.key !== forecastKey(page.plan)) void refreshForecast(page.plan);
     renderPlan();
   }
-  if (page.screen === 'saved') renderArchive();
+  if (page.screen === 'saved') void refreshArchive(screenRequest.signal);
   for (const name of Object.keys(screens)) $(`#${name}-screen`).hidden = name !== page.screen;
   window.scrollTo(0, 0);
   $(`#${screens[page.screen]}`).focus({ preventScroll: true });
@@ -134,15 +127,15 @@ function showPage(destination) {
 
 function navigate(destination) {
   if (page.screen === 'settings') {
-    window.history.replaceState({ hikingPage: { ...page, fields: Object.fromEntries(new FormData(form)) } }, '');
+    window.history.replaceState({ hikingApiPage: { ...page, fields: Object.fromEntries(new FormData(form)) } }, '');
   }
-  window.history.pushState({ hikingPage: destination }, '');
+  window.history.pushState({ hikingApiPage: destination }, '');
   showPage(destination);
 }
 
-function updatePlan(plan, view = page.view) {
-  page = { ...page, plan, view };
-  window.history.replaceState({ hikingPage: page }, '');
+function updatePlan(plan, changes = {}) {
+  page = { ...page, plan, ...changes };
+  window.history.replaceState({ hikingApiPage: page }, '');
   renderPlan();
 }
 
@@ -159,7 +152,7 @@ function dailyRows(plan) {
 function weatherSignal(plan) {
   const riskyDays = weatherFor(plan).rows.flatMap((day, index) => day?.concern ? [`第 ${index + 1} 天`] : []);
   if (!riskyDays.length) return '';
-  const prefix = plan.route.weatherPoint ? '天气预报提示' : '模拟天气提示';
+  const prefix = plan.route.sourceKind === 'demo' ? '模拟天气提示' : '天气预报提示';
   return `<p class="callout">${prefix}：${riskyDays.join('、')}有需要留意的天气，详见「天气与风险」。</p>`;
 }
 
@@ -189,6 +182,7 @@ function tripContent(plan, view) {
   if (view === 'itinerary') return `
     ${preferences.novice ? '<p class="callout">新手提示：爬升和碎石路段会增加用时。估时包含休息。</p>' : ''}
     ${plan.ascent === null ? '<p class="hint">累计爬升待核实，用时先按里程估算。</p>' : ''}
+    ${route.sourceKind === 'osm' ? '<p class="hint">里程与爬升按地图资料估算。住宿接驳与房况请在出发前确认。</p>' : ''}
     <h2 id="itinerary-heading" tabindex="-1">逐日路线</h2><p class="hint" id="itinerary-note" role="status"></p><ol class="timeline">${dailyRows(plan)}</ol>
     ${route.landmarks ? `<p class="subtext">沿途地标 ${route.landmarks.map(esc).join('、')}</p>` : ''}`;
 
@@ -205,7 +199,7 @@ function tripContent(plan, view) {
 function renderPlan() {
   const { plan, view } = page;
   const { preferences, route } = plan;
-  const saved = sameItinerary(plan, database.saved);
+  const saved = Boolean(page.saved && !page.campChanges.length);
   trip.innerHTML = `
     <div class="section-head"><h1 class="screen-title" id="trip-heading" tabindex="-1">${esc(route.name)}</h1><span class="tag">${modeLabel(preferences.mode)} · ${preferences.days} 天</span></div>
     <p class="subtext">${esc(preferences.date)} 出发 · ${plan.km} 公里 · ${ascentLabel(plan.ascent)}${route.source ? ` · <a href="${esc(route.source)}" target="_blank" rel="noopener noreferrer">路线来源</a>` : ' · 模拟路线'}</p>
@@ -216,13 +210,28 @@ function renderPlan() {
       <button type="button" id="view-weather" data-action="view" data-view="weather" aria-pressed="${view === 'weather'}">天气与风险</button>
     </div>
     <div id="trip-view">${tripContent(plan, view)}</div>
-    <div class="actions"><button class="primary" type="button" id="save-trip" data-action="save">${saved ? '已保存' : '保存行程'}</button><button type="button" data-action="print" ${saved ? '' : 'disabled'}>打印／另存为 PDF</button></div><p class="hint" id="action-note" role="status">${storageAvailable ? (saved ? '行程保存在当前浏览器。' : '保存后可导出一页摘要。') : '浏览器存储不可用，本次打开期间仍可查看行程。'}</p>`;
+    <div class="actions"><button class="primary" type="button" id="save-trip" data-action="save" ${saved ? 'disabled' : ''}>${saved ? '已保存' : '保存行程'}</button><button type="button" data-action="print" ${saved ? '' : 'disabled'}>打印／另存为 PDF</button></div><p class="hint" id="action-note" role="status">${saved ? '行程已保存到本地数据库。' : '保存后可导出一页摘要。'}</p>`;
+}
+
+async function refreshArchive(signal) {
+  savedEntries = [];
+  archive.textContent = '正在读取行程…';
+  try {
+    const entries = await listSaved(signal);
+    if (signal.aborted) return;
+    savedEntries = entries;
+    renderArchive();
+  } catch (error) {
+    if (!signal.aborted) archive.textContent = error.message;
+  }
 }
 
 function renderArchive() {
-  const rows = Object.values(database.completed).sort((a, b) => b.date.localeCompare(a.date));
-  archive.innerHTML = `${database.saved ? `<div class="saved-row"><strong>${esc(database.saved.route.name)} · ${database.saved.preferences.days} 天</strong><div class="actions"><button type="button" data-action="open">查看</button><button type="button" data-action="complete" ${database.completed[database.saved.route.id] ? 'disabled' : ''}>标记完成</button></div></div>` : '<p class="subtext">保存路线后，行程会显示在这里。</p>'}
-      <h3>已完成路线</h3>${rows.length ? `<ul class="history">${rows.map((row) => `<li>${esc(row.name)}<span>${esc(row.date)}</span></li>`).join('')}</ul>` : '<p class="subtext">暂无完成记录。</p>'}<p class="hint" id="archive-note" role="status"></p>`;
+  archive.innerHTML = savedEntries.length ? savedEntries.map((entry) =>
+    `<div class="saved-row"><strong>${esc(entry.plan.route.name)} · ${entry.plan.preferences.days} 天 · ${esc(entry.plan.preferences.date)}</strong>
+      <div class="actions"><button type="button" data-action="open" data-id="${esc(entry.id)}">查看</button><button type="button" data-action="complete" data-id="${esc(entry.id)}" ${entry.completed ? 'disabled' : ''}>${entry.completed ? '已完成' : '标记完成'}</button></div>
+    </div>`).join('') : '<p class="subtext">保存路线后，行程会显示在这里。</p>';
+  archive.insertAdjacentHTML('beforeend', '<p class="hint" id="archive-note" role="status"></p>');
 }
 
 function printSummary(plan) {
@@ -269,13 +278,32 @@ document.querySelectorAll('[data-back]').forEach((button) => {
 output.addEventListener('click', (event) => {
   const button = event.target.closest('button[data-route]');
   if (!button) return;
-  navigate({ screen: 'trip', plan: suggestions[Number(button.dataset.route)], view: button.dataset.view ?? 'itinerary' });
+  navigate({ screen: 'trip', plan: suggestions[Number(button.dataset.route)], campChanges: [], view: button.dataset.view ?? 'itinerary' });
 });
+async function performAction(button, statusSelector, action) {
+  const current = page;
+  if (busyPage === current) return;
+  busyPage = current;
+  button.disabled = true;
+  const status = $(statusSelector);
+  if (status) status.textContent = '处理中…';
+  try {
+    const handleResult = await action();
+    if (page === current) handleResult();
+  } catch (error) {
+    if (page === current && status) status.textContent = error.message;
+  } finally {
+    if (busyPage === current) busyPage = undefined;
+    if (button.isConnected && page === current) button.disabled = false;
+  }
+}
+
 trip.addEventListener('click', (event) => {
   const button = event.target.closest('button');
+  if (busyPage === page) return;
   const action = button?.dataset.action;
   if (action === 'view' && button.dataset.view !== page.view) {
-    updatePlan(page.plan, button.dataset.view);
+    updatePlan(page.plan, { view: button.dataset.view });
     $(`#view-${page.view}`).focus({ preventScroll: true });
   }
   if (action === 'refresh-weather' && page.plan.route.weatherPoint) {
@@ -285,40 +313,58 @@ trip.addEventListener('click', (event) => {
     $('#refresh-weather').focus({ preventScroll: true });
   }
   if (action === 'use-camp') {
-    try {
-      updatePlan(applyCampAlternative(page.plan, Number(button.dataset.day), Number(button.dataset.camp)));
-      $('#itinerary-heading').focus({ preventScroll: true });
-      $('#itinerary-note').textContent = '已调整当天过夜点和次日出发点。保存后可导出更新后的摘要。';
-    } catch (error) {
-      $('#itinerary-note').textContent = error.message;
-    }
+    void performAction(button, '#itinerary-note', async () => {
+      const campChanges = [...page.campChanges, {
+        day_index: Number(button.dataset.day), node_index: Number(button.dataset.camp),
+      }];
+      const preview = await previewPlan(page.plan, campChanges, page.saved);
+      return () => {
+        updatePlan(preview, { campChanges });
+        $('#itinerary-heading').focus({ preventScroll: true });
+        $('#itinerary-note').textContent = '已调整当天过夜点和次日出发点。保存后可导出更新后的摘要。';
+      };
+    });
   }
   if (action === 'save') {
-    database.saved = page.plan;
-    const persisted = persist();
-    renderPlan();
-    $('#save-trip').focus({ preventScroll: true });
-    $('#action-note').textContent = persisted ? '已保存，现可导出摘要。' : '已保存在本次页面中，重新打开后这条行程可能丢失。';
+    void performAction(button, '#action-note', async () => {
+      const saved = await savePlan(page.plan, page.campChanges, page.saved);
+      return () => {
+        updatePlan(saved.plan, { saved, campChanges: [] });
+        $('#action-note').textContent = '已写入本地数据库，可以导出摘要。';
+        $('button[data-action="print"]').focus({ preventScroll: true });
+      };
+    });
   }
-  if (action === 'print' && sameItinerary(page.plan, database.saved)) printSummary(database.saved);
+  if (action === 'print' && page.saved && !page.campChanges.length) printSummary(page.plan);
 });
+
 archive.addEventListener('click', (event) => {
-  const action = event.target.closest('button')?.dataset.action;
-  if (!database.saved) return;
-  if (action === 'open') navigate({ screen: 'trip', plan: database.saved, view: 'itinerary', fromArchive: true });
-  if (action === 'complete') {
-    const { id, name } = database.saved.route;
-    database.completed[id] ??= { name, date: localDate(new Date()) };
-    const persisted = persist();
-    renderArchive();
-    $('#archive-note').textContent = persisted ? '已记录。下次推荐会降低这条路线的排序优先级。' : '完成记录已写入本次页面，浏览器存储不可用。';
+  const button = event.target.closest('button[data-id]');
+  if (!button) return;
+  const entry = savedEntries.find(({ id }) => id === button.dataset.id);
+  if (!entry) return;
+  if (button.dataset.action === 'open') {
+    void performAction(button, '#archive-note', async () => {
+      const saved = await getSaved(entry.id);
+      return () => navigate({ screen: 'trip', plan: saved.plan, saved, campChanges: [], view: 'itinerary', fromArchive: true });
+    });
+  }
+  if (button.dataset.action === 'complete') {
+    void performAction(button, '#archive-note', async () => {
+      const saved = await updateSaved(entry, { completed: true });
+      return () => {
+        savedEntries = savedEntries.map((previous) => previous.id === saved.id ? saved : previous);
+        renderArchive();
+        $('#archive-note').textContent = '已标记完成，之后的推荐会降低这条路线的排序优先级。';
+      };
+    });
   }
 });
-window.addEventListener('popstate', (event) => showPage(event.state?.hikingPage ?? { screen: 'settings' }));
-if (window.history.state?.hikingPage) showPage(window.history.state.hikingPage);
+window.addEventListener('popstate', (event) => showPage(event.state?.hikingApiPage ?? { screen: 'settings' }));
+if (window.history.state?.hikingApiPage) showPage(window.history.state.hikingApiPage);
 else {
   const priorSubmission = new URLSearchParams(window.location.search);
   if (priorSubmission.has('date')) restoreSettings(Object.fromEntries(priorSubmission));
-  window.history.replaceState({ hikingPage: page }, '');
+  window.history.replaceState({ hikingApiPage: page }, '');
 }
 form.querySelector('button[type="submit"]').disabled = false;
