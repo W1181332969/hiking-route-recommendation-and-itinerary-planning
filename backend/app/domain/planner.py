@@ -39,6 +39,7 @@ class Day:
     estimated_minutes: int
     night: str | None = None
     rough: bool = False
+    uses_reference_time: bool = False
 
 
 @dataclass(frozen=True)
@@ -71,7 +72,14 @@ class ItineraryPlanner:
         rough = any(span.rough for span in spans)
         surface = 1.12 if rough else 1
         minutes = ceil(((distance / 1000 / speed + (ascent or 0) / 500) * load * surface * 60 + 12) / 5) * 5
-        return Day(start, end, self.route.nodes[start].name, self.route.nodes[end].name, distance, ascent, minutes, night, rough)
+        reference = sum(span.reference_minutes or 0 for span in spans)
+        using_reference = reference > minutes
+        if using_reference:
+            minutes = reference
+        return Day(
+            start, end, self.route.nodes[start].name, self.route.nodes[end].name,
+            distance, ascent, minutes, night, rough, using_reference,
+        )
 
     def within_limit(self, day: Day) -> bool:
         if self.preferences.unit == "hours":

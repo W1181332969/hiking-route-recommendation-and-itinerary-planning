@@ -1,0 +1,104 @@
+[
+  {
+    "region": "十堰武当山",
+    "surface": "山地台阶步道",
+    "bounds": [
+      32.395,
+      111.001,
+      32.41,
+      111.017
+    ],
+    "strict_walking": true,
+    "source_references": [
+      "https://news.hubeidaily.net/pc/c_2122326.html",
+      "https://www.syiptv.com/article/show/170644"
+    ],
+    "weather_point": {
+      "latitude": 32.4004249,
+      "longitude": 111.0046758,
+      "timezone": "Asia/Shanghai"
+    },
+    "waypoints": [
+      {
+        "osm_node_id": 1484595062,
+        "name": "朝天宫岔口"
+      },
+      {
+        "osm_node_id": 8550484511,
+        "name": "金顶入口"
+      }
+    ],
+    "id": "wudang-qing-trail",
+    "name": "武当山清神道",
+    "landmarks": [
+      "分金岭"
+    ],
+    "reference_minutes": 90,
+    "allowed_way_ids": [
+      635856112,
+      920937507,
+      920937506,
+      920937503
+    ],
+    "endpoint_pair": {
+      "start_id": "chaotian",
+      "end_id": "golden-gate",
+      "start_name": "朝天宫岔口",
+      "end_name": "金顶入口",
+      "order": 1,
+      "list_in_region": true
+    }
+  },
+  {
+    "region": "十堰武当山",
+    "surface": "山地台阶步道",
+    "bounds": [
+      32.395,
+      111.001,
+      32.41,
+      111.017
+    ],
+    "strict_walking": true,
+    "source_references": [
+      "https://news.hubeidaily.net/pc/c_2122326.html",
+      "https://www.syiptv.com/article/show/170644"
+    ],
+    "weather_point": {
+      "latitude": 32.4004249,
+      "longitude": 111.0046758,
+      "timezone": "Asia/Shanghai"
+    },
+    "waypoints": [
+      {
+        "osm_node_id": 1484595062,
+        "name": "朝天宫岔口"
+      },
+      {
+        "osm_node_id": 8550484511,
+        "name": "金顶入口"
+      }
+    ],
+    "id": "wudang-ming-trail",
+    "name": "武当山明神道",
+    "landmarks": [
+      "一天门",
+      "二天门",
+      "三天门"
+    ],
+    "reference_minutes": 120,
+    "allowed_way_ids": [
+      635856139,
+      920937507,
+      920937506,
+      920937503
+    ],
+    "endpoint_pair": {
+      "start_id": "chaotian",
+      "end_id": "golden-gate",
+      "start_name": "朝天宫岔口",
+      "end_name": "金顶入口",
+      "order": 2,
+      "list_in_region": true
+    }
+  }
+]

@@ -23,7 +23,7 @@ function dayView(day) {
   return {
     from: day.start_index, to: day.end_index, start: day.start, end: day.end,
     km: day.distance_meters / 1000, ascent: day.ascent_meters, minutes: day.estimated_minutes,
-    rough: day.rough, night: day.night,
+    rough: day.rough, night: day.night, usesReferenceTime: day.uses_reference_time,
   };
 }
 
@@ -64,8 +64,12 @@ export async function recommendRoutes(preferences, signal, endpoints) {
   return (await request(path, { method: 'POST', body: preferences, signal })).map(planView);
 }
 
-export function loadEndpointPairs(region) {
-  return request('/endpoint-pairs?' + new URLSearchParams({ region }));
+export function loadRegions() {
+  return request('/regions');
+}
+
+export function loadEndpointPairs(region, signal) {
+  return request('/endpoint-pairs?' + new URLSearchParams({ region }), { signal });
 }
 
 export async function previewPlan(plan, campChanges, saved) {

@@ -16,7 +16,7 @@ def endpoint_pairs(region: str, session: Database) -> list[EndpointAvailability]
     for pair in RouteRepository(session).endpoint_pairs(region):
         key = (pair.start_id, pair.end_id)
         if key not in grouped:
-            grouped[key] = EndpointAvailability(**pair.model_dump(exclude={"order"}), options=0)
+            grouped[key] = EndpointAvailability(**pair.model_dump(exclude={"order", "list_in_region"}), options=0)
         grouped[key].options += 1
     return sorted(grouped.values(), key=lambda row: (-row.options, row.start_id, row.end_id))
 

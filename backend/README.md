@@ -58,12 +58,26 @@ OSM 数据更新后结果可能变化，导出后可复核。步道路段在推�
 
 当前生成文件在 `data/seeds/east_lake_endpoint_routes.json.gz`。其中 72 组有方向的组合各有 1–3 条方案，合计 204 条。最短方案是基于本次提取的路网和步行筛选条件计算的，距离不代表所有现场路况。起终点模式支持单日及预设节点，实时封路和任意地图点现场导航暂无支持。派生路网数据遵守 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)，© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)。
 
+### 武当山与多地区接入
+
+`/api/regions` 根据路线库返回地区及是否有预设起终点。前端按选中的地区读取起终点，新增地区无需修改页面。有正式名称、适合在普通推荐中展示的起终点方案，可在 `endpoint_pair` 中设置 `list_in_region`。
+
+武当山的两条线路共用朝天宫岔口与金顶入口。`data/wudang_walks.json` 记录明神道和清神道的 OSM way 编号、连接步道、地标及查证来源。两条线路都是朝天宫至金顶入口的步行段，未包含南岩接驳及索道。爬升来自 DEM，估时以湖北日报公开参考区间的上沿作为下限，清神道 90 分钟，明神道 120 分钟。默认轻装新手的规划估时分别为 95 分钟和 120 分钟。 [登山路线资料](https://news.hubeidaily.net/pc/c_2122326.html) · [武当山景区公告](https://rp.chinawudang.com/notice.html)
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.import_routes osm-network data/raw/hubei-latest.osm.pbf --manifest data/wudang_walks.json --dem data/raw/wudang-dem.tif --dem-source https://registry.opendata.aws/copernicus-dem/ --export data/raw/wudang_review.json
+.\.venv\Scripts\python.exe -m scripts.import_routes curated data/raw/wudang_review.json
+```
+
+生成所用高程瓦片为 [Copernicus DEM N32E111](https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N32_00_E111_00_DEM/Copernicus_DSM_COG_10_N32_00_E111_00_DEM.tif)。
+
 ## 页面使用的接口
 
 | 操作 | 接口 |
 |---|---|
 | 推荐 | `POST /api/recommendations`。可加 `start_id`、`end_id` 查询同起终点方案。 |
-| 起终点清单 | `GET /api/endpoint-pairs?region=武汉东湖` |
+| 地区清单 | `GET /api/regions` |
+| 起终点清单 | `GET /api/endpoint-pairs?region=十堰武当山` |
 | 预览换营地 | `POST /api/plans/preview` 或 `POST /api/itineraries/{id}/preview` |
 | 保存与读取 | `POST /api/itineraries`、`GET /api/itineraries`、`GET /api/itineraries/{id}` |
 | 更新营地或完成状态 | `PATCH /api/itineraries/{id}`，提交当前 `revision` |

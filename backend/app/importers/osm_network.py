@@ -9,7 +9,7 @@ from pathlib import Path
 import osmium
 from pydantic import Field, HttpUrl, TypeAdapter, model_validator
 
-from app.domain.route import OvernightOption, Point, Route, RouteData, RouteId, RouteNode, RouteSegment, Text, WeatherPoint
+from app.domain.route import EndpointPair, OvernightOption, Point, Route, RouteData, RouteId, RouteNode, RouteSegment, Text, WeatherPoint
 from .osm import ROUGH_SURFACES, _is_walkable_candidate, _length_meters
 
 
@@ -28,6 +28,11 @@ class NetworkSelection(RouteData):
     waypoints: list[Waypoint] = Field(min_length=2)
     source_references: list[HttpUrl] = Field(default_factory=list)
     weather_point: WeatherPoint | None = None
+    endpoint_pair: EndpointPair | None = None
+    landmarks: list[Text] = Field(default_factory=list)
+    strict_walking: bool = False
+    allowed_way_ids: list[int] = Field(default_factory=list)
+    reference_minutes: int | None = Field(None, gt=0)
 
     @model_validator(mode="after")
     def validate_selection(self) -> "NetworkSelection":
@@ -36,6 +41,13 @@ class NetworkSelection(RouteData):
             raise ValueError("范围须按南纬度、西经度、北纬度、东经度填写。")
         if any(a.osm_node_id == b.osm_node_id for a, b in zip(self.waypoints, self.waypoints[1:])):
             raise ValueError("相邻规划节点必须不同。")
+        if self.reference_minutes is not None and len(self.waypoints) != 2:
+            raise ValueError("公开参考用时只用于单段路线。")
+        if self.endpoint_pair and (
+            self.waypoints[0].name != self.endpoint_pair.start_name
+            or self.waypoints[-1].name != self.endpoint_pair.end_name
+        ):
+            raise ValueError("起终点名称须与首尾路网节点一致。")
         return self
 
 
@@ -81,7 +93,8 @@ class WalkingNetwork:
 
 
 def _read_network(
-    path: Path, bounds: tuple[float, float, float, float], *, strict: bool = False
+    path: Path, bounds: tuple[float, float, float, float], *, strict: bool = False,
+    allowed_ways: frozenset[int] = frozenset(),
 ) -> WalkingNetwork:
     south, west, north, east = bounds
     network = WalkingNetwork()
@@ -99,6 +112,8 @@ def _read_network(
                 blocked.add(node.id)
 
         def way(self, way):
+            if allowed_ways and way.id not in allowed_ways:
+                return
             tags = way.tags
             road = tags.get("highway")
             access = tags.get("access")
@@ -145,11 +160,14 @@ def _read_network(
 def load_network_routes(path: Path, manifest: Path) -> list[Route]:
     selections = TypeAdapter(list[NetworkSelection]).validate_json(manifest.read_bytes())
     routes = []
-    networks: dict[tuple[float, float, float, float], WalkingNetwork] = {}
+    networks: dict[tuple, WalkingNetwork] = {}
     for selection in selections:
-        if selection.bounds not in networks:
-            networks[selection.bounds] = _read_network(path, selection.bounds)
-        network = networks[selection.bounds]
+        allowed_ways = frozenset(selection.allowed_way_ids)
+        key = (selection.bounds, selection.strict_walking, allowed_ways)
+        if key not in networks:
+            networks[key] = _read_network(path, selection.bounds, strict=selection.strict_walking,
+                                          allowed_ways=allowed_ways)
+        network = networks[key]
         segments = []
         ways = []
         for index, (start, end) in enumerate(zip(selection.waypoints, selection.waypoints[1:])):
@@ -161,6 +179,7 @@ def load_network_routes(path: Path, manifest: Path) -> list[Route]:
                 end_index=index + 1,
                 distance_meters=_length_meters(tuple(points)),
                 rough=any(edge.rough for edge in edges),
+                reference_minutes=selection.reference_minutes,
                 geometry=points,
             ))
         nodes = [
@@ -174,5 +193,6 @@ def load_network_routes(path: Path, manifest: Path) -> list[Route]:
                 f"https://www.openstreetmap.org/way/{way_id}" for way_id in dict.fromkeys(ways)
             )],
             nodes=nodes, segments=segments, weather_point=selection.weather_point,
+            endpoint_pair=selection.endpoint_pair, landmarks=selection.landmarks,
         ))
     return routes

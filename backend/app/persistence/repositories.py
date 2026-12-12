@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.domain.route import EndpointPair, Route
@@ -41,12 +41,23 @@ class RouteRepository:
         start = RouteRow.details["endpoint_pair"]["start_id"].as_string()
         end = RouteRow.details["endpoint_pair"]["end_id"].as_string()
         if endpoints is None:
-            query = query.where(start.is_(None))
+            featured = RouteRow.details["endpoint_pair"]["list_in_region"].as_boolean()
+            query = query.where(or_(start.is_(None), featured.is_(True)))
         else:
             query = query.where(start == endpoints[0], end == endpoints[1])
         if not include_catalog:
             query = query.where(RouteRow.details["is_catalog_segment"].as_boolean().is_not(True))
         return [route_data(row, include_geometry=include_geometry) for row in self.session.scalars(query)]
+
+    def region_summaries(self) -> list[tuple[str, bool, bool]]:
+        source = RouteRow.details["source_kind"].as_string()
+        start = RouteRow.details["endpoint_pair"]["start_id"].as_string()
+        demo_only = func.min(case((source == "demo", 1), else_=0))
+        has_pairs = func.max(case((start.is_not(None), 1), else_=0))
+        query = select(RouteRow.region, demo_only, has_pairs).group_by(RouteRow.region).order_by(
+            demo_only.desc(), RouteRow.region
+        )
+        return [(region, bool(demo), bool(pairs)) for region, demo, pairs in self.session.execute(query)]
 
     def endpoint_pairs(self, region: str) -> list[EndpointPair]:
         field = RouteRow.details["endpoint_pair"]

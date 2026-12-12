@@ -49,6 +49,7 @@ class RouteSegment(RouteData):
     distance_meters: int = Field(gt=0)
     ascent_meters: int | None = Field(None, ge=0)
     rough: bool = False
+    reference_minutes: int | None = Field(None, gt=0)
     geometry: list[Point] = Field(default_factory=list)
 
 
@@ -58,6 +59,7 @@ class EndpointPair(RouteData):
     start_name: Text
     end_name: Text
     order: int = Field(ge=1)
+    list_in_region: bool = False
 
 
 class Route(RouteData):

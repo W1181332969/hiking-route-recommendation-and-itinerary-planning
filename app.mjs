@@ -1,5 +1,5 @@
 import { capacity, equipment, isCalendarDate, modeLabel } from './equipment.mjs';
-import { getSaved, listSaved, loadEndpointPairs, previewPlan, recommendRoutes, savePlan, updateSaved } from './api.mjs';
+import { getSaved, listSaved, loadEndpointPairs, loadRegions, previewPlan, recommendRoutes, savePlan, updateSaved } from './api.mjs';
 import { closeRouteMap, openComparisonMap, openRouteMap, routeMapMarkup } from './route-map.mjs';
 import { loadForecast, planDates, sunProtection } from './forecast.mjs';
 
@@ -20,6 +20,7 @@ let page = { screen: 'settings' };
 let forecastRequest;
 let screenRequest;
 let busyPage;
+let regions = new Map();
 let pairsRequest;
 let availablePairs = [];
 let endpointsReady = false;
@@ -31,7 +32,7 @@ const localDate = (date) => {
   return new Date(date.getTime() - offset).toISOString().slice(0, 10);
 };
 const ascentLabel = (value) => value === null ? '累计爬升待核实' : `累计爬升 ${value} 米`;
-const brief = (day) => `${day.km} 公里 · ${ascentLabel(day.ascent)} · 约 ${minutes(day.minutes)}`;
+const brief = (day) => `${day.km} 公里 · ${ascentLabel(day.ascent)} · 约 ${minutes(day.minutes)}${day.usesReferenceTime ? '（公开用时参考）' : ''}`;
 const sourceLabel = { demo: '模拟数据', published: '官方公开里程', osm: 'OSM 路网轨迹' };
 const forecastKey = (plan) => [plan.route.id, plan.preferences.date, plan.preferences.days].join('/');
 
@@ -62,7 +63,7 @@ async function refreshForecast(plan) {
 }
 
 async function renderCandidates(data, signal) {
-  $('#route-region').textContent = data.region === '青溪演示区' ? '青溪算法演示区' : data.region;
+  $('#route-region').textContent = regionLabel(regions.get(data.region)) ?? data.region;
   suggestions = [];
   output.textContent = '正在查询路线…';
   try {
@@ -140,22 +141,29 @@ function updateLimitMax() {
   form.elements.limit.max = form.elements.unit.value === 'hours' ? '24' : '100';
 }
 
-function fillEndpoints(select, choices, selected) {
+function fillOptions(select, choices, selected) {
   select.replaceChildren(...choices.map(([id, name]) => new Option(name, id)));
   if (choices.some(([id]) => id === selected)) select.value = selected;
 }
 
 function chooseDestination(preferred) {
   const options = availablePairs.filter((pair) => pair.start_id === form.elements.start_id.value);
-  fillEndpoints(form.elements.end_id, options.map((pair) => [pair.end_id, pair.end_name]), preferred);
+  fillOptions(form.elements.end_id, options.map((pair) => [pair.end_id, pair.end_name]), preferred);
   const selection = options.find((pair) => pair.end_id === form.elements.end_id.value);
   $('#endpoint-note').textContent = selection
     ? `有 ${selection.options} 条路网方案，推荐时会按每日上限继续筛选。`
     : '当前起点没有可选的终点。';
 }
 
+function regionLabel(region) {
+  if (region) return region.demo_only ? `${region.name}（模拟）` : region.name;
+}
+
 async function syncEndpoints(startId, endId) {
-  const supported = form.elements.region.value === '武汉东湖';
+  pairsRequest?.abort();
+  pairsRequest = undefined;
+  const region = form.elements.region.value;
+  const supported = Boolean(regions.get(region)?.has_endpoint_pairs);
   const toggle = form.elements.use_endpoints;
   const fields = $('#endpoint-fields');
   const status = $('#endpoint-note');
@@ -171,20 +179,23 @@ async function syncEndpoints(startId, endId) {
   if (!toggle.checked) return;
 
   status.textContent = '正在读取可用的起终点…';
+  const request = new AbortController();
+  pairsRequest = request;
   try {
-    pairsRequest ??= loadEndpointPairs('武汉东湖');
-    availablePairs = await pairsRequest;
-    if (!toggle.checked || toggle.disabled) return;
+    const result = await loadEndpointPairs(region, request.signal);
+    if (request.signal.aborted) return;
+    availablePairs = result;
     const starts = new Map(availablePairs.map((pair) => [pair.start_id, pair.start_name]));
-    fillEndpoints(start, Array.from(starts), startId || 'botanical');
-    chooseDestination(endId || 'forest-west');
+    fillOptions(start, Array.from(starts), startId);
+    chooseDestination(endId);
     endpointsReady = Boolean(start.value && end.value);
     start.disabled = end.disabled = !endpointsReady;
   } catch (error) {
-    pairsRequest = undefined;
-    if (toggle.checked && !toggle.disabled) {
+    if (!request.signal.aborted) {
       status.textContent = `${error.message} 可以取消勾选后重试。`;
     }
+  } finally {
+    if (pairsRequest === request) pairsRequest = undefined;
   }
 }
 
@@ -401,7 +412,6 @@ form.addEventListener('submit', (event) => {
     return;
   }
   if (form.elements.use_endpoints.checked && !endpointsReady) {
-    $('#endpoint-note').textContent = '请等待起终点选项加载完成。';
     return;
   }
   navigate({ screen: 'candidates', fields: Object.fromEntries(new FormData(form)) });
@@ -522,11 +532,34 @@ archive.addEventListener('click', (event) => {
   }
 });
 window.addEventListener('popstate', (event) => showPage(event.state?.hikingApiPage ?? { screen: 'settings' }));
-if (window.history.state?.hikingApiPage) showPage(window.history.state.hikingApiPage);
-else {
-  const priorSubmission = new URLSearchParams(window.location.search);
-  if (priorSubmission.has('date')) restoreSettings(Object.fromEntries(priorSubmission));
-  else void syncEndpoints();
-  window.history.replaceState({ hikingApiPage: page }, '');
+async function initialize() {
+  const region = form.elements.region;
+  const submit = form.querySelector('button[type="submit"]');
+  const retry = $('#retry-regions');
+  const note = $('#region-note');
+  retry.hidden = true;
+  note.textContent = '';
+  try {
+    const result = await loadRegions();
+    if (!result.length) {
+      note.textContent = '暂无地区数据，请导入路线后重试。';
+      retry.hidden = false;
+      return;
+    }
+    regions = new Map(result.map((item) => [item.name, item]));
+    fillOptions(region, result.map((item) => [item.name, regionLabel(item)]));
+    region.disabled = submit.disabled = false;
+    if (window.history.state?.hikingApiPage) showPage(window.history.state.hikingApiPage);
+    else {
+      const priorSubmission = new URLSearchParams(window.location.search);
+      if (priorSubmission.has('date')) restoreSettings(Object.fromEntries(priorSubmission));
+      else void syncEndpoints();
+      window.history.replaceState({ hikingApiPage: page }, '');
+    }
+  } catch (error) {
+    note.textContent = error.message;
+    retry.hidden = false;
+  }
 }
-form.querySelector('button[type="submit"]').disabled = false;
+$('#retry-regions').addEventListener('click', () => void initialize());
+void initialize();

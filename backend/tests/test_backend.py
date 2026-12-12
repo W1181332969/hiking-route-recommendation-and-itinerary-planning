@@ -281,3 +281,49 @@ def test_same_start_and_end_returns_distinct_saveable_tracks(client):
     saved = client.post("/api/itineraries", json={"route_id": plans[-1]["route_id"], "preferences": preferences})
     assert saved.status_code == 201
     assert client.get(f"/api/itineraries/{saved.json()['id']}/map").json() == tracks[-1]
+
+
+def test_regions_and_wudang_same_endpoint_routes(client):
+    regions = {row["name"]: row for row in client.get("/api/regions").json()}
+    assert regions["青溪演示区"]["demo_only"] and not regions["青溪演示区"]["has_endpoint_pairs"]
+    assert regions["武汉东湖"]["has_endpoint_pairs"]
+    assert regions["十堰武当山"] == {"name": "十堰武当山", "demo_only": False, "has_endpoint_pairs": True}
+
+    pairs = client.get("/api/endpoint-pairs", params={"region": "十堰武当山"}).json()
+    assert pairs == [{
+        "start_id": "chaotian", "end_id": "golden-gate",
+        "start_name": "朝天宫岔口", "end_name": "金顶入口", "options": 2,
+    }]
+    conditions = dict(PREFERENCES, region="十堰武当山", mode="light", days=1, unit="hours", limit=3)
+    url = "/api/recommendations?start_id=chaotian&end_id=golden-gate"
+    response = client.post(url, json=conditions)
+    assert response.status_code == 200
+    plans = response.json()
+    assert [plan["route_name"] for plan in plans] == ["武当山清神道", "武当山明神道"]
+    assert [plan["peak_minutes"] for plan in plans] == [95, 120]
+    assert [plan["days"][0]["uses_reference_time"] for plan in plans] == [False, True]
+    assert all(plan["days"][0]["ascent_meters"] > 100 for plan in plans)
+    assert client.post(url, json=dict(conditions, limit=1.5)).json() == []
+    assert [p["route_id"] for p in client.post(url, json=dict(conditions, limit=1.75)).json()] == ["wudang-qing-trail"]
+    ordinary = client.post("/api/recommendations", json=conditions).json()
+    assert {p["route_id"] for p in ordinary} == {"wudang-qing-trail", "wudang-ming-trail"}
+    tracks = [client.get(f"/api/routes/{plan['route_id']}/map").json() for plan in plans]
+    assert tracks[0]["nodes"] == tracks[1]["nodes"]
+    assert tracks[0]["segments"] != tracks[1]["segments"]
+
+    saved = client.post("/api/itineraries", json={"route_id": plans[1]["route_id"], "preferences": conditions})
+    assert saved.status_code == 201
+    itinerary_id = saved.json()["id"]
+    assert client.get(f"/api/itineraries/{itinerary_id}/map").json() == tracks[1]
+
+
+def test_newly_imported_region_is_available_without_frontend_changes(client, database):
+    engine = database_engine(database)
+    try:
+        route = load_curated(BACKEND_DIR / "data/seeds/wudang_walks.json")[0]
+        imported = route.model_copy(update={"id": "region-discovery-test", "region": "新导入地区"})
+        import_routes(engine, [imported])
+    finally:
+        engine.dispose()
+    assert {"name": "新导入地区", "demo_only": False, "has_endpoint_pairs": True} in client.get("/api/regions").json()
+    assert client.get("/api/endpoint-pairs", params={"region": "新导入地区"}).json()[0]["options"] == 1
