@@ -94,3 +94,13 @@ def test_bulk_import_filters_private_sidewalk_and_duplicate_geometry(tmp_path):
     assert result[0].is_catalog_segment
     assert result[0].segments[0].geometry
     assert result[0].nodes[0].overnight == []
+
+
+def test_alternatives_does_not_count_parallel_sidewalks_as_distinct():
+    from app.importers.osm_alternatives import distinct
+
+    original = {(5, 10): 500, (5, 11): 500}
+    parallel = {(6, 10): 500, (6, 11): 500}
+    different = {(5, 10): 500, (8, 14): 550}
+    assert not distinct(parallel, original)
+    assert distinct(different, original)

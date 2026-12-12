@@ -1,0 +1,61 @@
+{
+  "region": "武汉东湖",
+  "bounds": [
+    30.503,
+    114.345,
+    30.598,
+    114.468
+  ],
+  "weather_point": {
+    "latitude": 30.539828,
+    "longitude": 114.405643,
+    "timezone": "Asia/Shanghai"
+  },
+  "hubs": [
+    {
+      "id": "lingbo",
+      "name": "东湖南路凌波门站附近",
+      "osm_node_id": 13545293385
+    },
+    {
+      "id": "fengguang",
+      "name": "东湖南路风光村站附近",
+      "osm_node_id": 13621591253
+    },
+    {
+      "id": "moshan",
+      "name": "鲁磨路磨山站附近",
+      "osm_node_id": 14322514139
+    },
+    {
+      "id": "botanical",
+      "name": "武汉植物园站附近",
+      "osm_node_id": 13807376452
+    },
+    {
+      "id": "luoyan",
+      "name": "青王路落雁景区站附近",
+      "osm_node_id": 1628031909
+    },
+    {
+      "id": "forest-west",
+      "name": "森林公园西门驿站附近",
+      "osm_node_id": 13669105425
+    },
+    {
+      "id": "forest-south",
+      "name": "珞喻东路森林公园站北侧",
+      "osm_node_id": 10011888587
+    },
+    {
+      "id": "shawan",
+      "name": "沙湾村接驳点",
+      "osm_node_id": 4807268937
+    },
+    {
+      "id": "garden-village",
+      "name": "植物园路植物园小区站附近",
+      "osm_node_id": 6496978116
+    }
+  ]
+}

@@ -52,9 +52,20 @@ const savedView = (entry) => ({ ...entry, plan: planView(entry.plan) });
 const pathFor = (id) => '/itineraries/' + encodeURIComponent(id);
 const submit = (path, body) => request(path, { method: 'POST', body });
 
-export async function recommendRoutes(preferences, signal) {
-  const path = preferences.days === 1 ? '/recommendations?include_catalog=true' : '/recommendations';
+export async function recommendRoutes(preferences, signal, endpoints) {
+  const params = new URLSearchParams();
+  if (endpoints) {
+    params.set('start_id', endpoints.start);
+    params.set('end_id', endpoints.end);
+  } else if (preferences.days === 1) {
+    params.set('include_catalog', 'true');
+  }
+  const path = params.size ? '/recommendations?' + params : '/recommendations';
   return (await request(path, { method: 'POST', body: preferences, signal })).map(planView);
+}
+
+export function loadEndpointPairs(region) {
+  return request('/endpoint-pairs?' + new URLSearchParams({ region }));
 }
 
 export async function previewPlan(plan, campChanges, saved) {

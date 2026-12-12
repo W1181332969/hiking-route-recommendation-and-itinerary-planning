@@ -1,6 +1,7 @@
 """Import structured route data or selected OSM ways into the local catalog."""
 
 import argparse
+import gzip
 import json
 from pathlib import Path
 
@@ -24,6 +25,10 @@ def main() -> None:
     network.add_argument("--export", type=Path, help="导出统一 JSON 供复核")
     network.add_argument("--dem", type=Path, help="本地高程 GeoTIFF")
     network.add_argument("--dem-source", help="随路线保存的高程来源链接")
+    alternatives = subcommands.add_parser("osm-alternatives", help="为配置的起终点生成多条步行备选")
+    alternatives.add_argument("file", type=Path)
+    alternatives.add_argument("--manifest", type=Path, required=True)
+    alternatives.add_argument("--export", type=Path, help="导出统一 JSON 或压缩 JSON")
     catalog = subcommands.add_parser("osm-catalog", help="批量提取范围内的步道路段")
     catalog.add_argument("file", type=Path)
     catalog.add_argument("--bounds", type=float, nargs=4, required=True)
@@ -53,6 +58,10 @@ def main() -> None:
                 if not args.dem_source:
                     raise ValueError("使用 --dem 时需提供 --dem-source。")
                 routes = with_elevation(routes, args.dem, args.dem_source)
+        elif args.kind == "osm-alternatives":
+            from app.importers.osm_alternatives import load_alternatives
+
+            routes = load_alternatives(args.file, args.manifest)
         elif args.kind == "osm-catalog":
             from app.domain.route import WeatherPoint
             from app.importers.osm_catalog import load_catalog
@@ -67,7 +76,10 @@ def main() -> None:
 
         if getattr(args, "export", None) is not None:
             records = [route.model_dump_json(exclude_defaults=True) for route in routes]
-            args.export.write_text("[\n" + ",\n".join(records) + "\n]\n", encoding="utf-8")
+            data = ("[\n" + ",\n".join(records) + "\n]\n").encode("utf-8")
+            if args.export.suffix == ".gz":
+                data = gzip.compress(data, mtime=0)
+            args.export.write_bytes(data)
             print(f"已导出 {len(routes)} 条路线。")
             return
         engine = database_engine(Settings.from_environment().database)

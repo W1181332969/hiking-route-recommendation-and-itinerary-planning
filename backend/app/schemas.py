@@ -4,7 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
 
 from app.domain.planner import CampAlternative, Day, Preferences
 
-from app.domain.route import RouteId, WeatherDay, WeatherPoint
+from app.domain.route import EndpointPair, RouteId, WeatherDay, WeatherPoint
 
 
 class Input(BaseModel):
@@ -29,6 +29,7 @@ class RouteDisplay(BaseModel):
     surface: str
     source_kind: Literal["demo", "published", "osm"]
     is_catalog_segment: bool = False
+    endpoint_pair: EndpointPair | None = None
     source_url: HttpUrl | None
     landmarks: list[str]
     weather_point: WeatherPoint | None
@@ -53,6 +54,14 @@ class Plan(BaseModel):
     estimated_without_full_ascent: bool
     completed_before: bool
     score: float
+
+
+class EndpointAvailability(BaseModel):
+    start_id: RouteId
+    end_id: RouteId
+    start_name: str
+    end_name: str
+    options: int
 
 
 class SavedItinerary(BaseModel):

@@ -47,11 +47,23 @@ Python 3.11+、FastAPI、SQLAlchemy、SQLite 和 Alembic。启动命令见[项�
 
 OSM 数据更新后结果可能变化，导出后可复核。步道路段在推荐 API 里用 `include_catalog=true` 加入单日查询，始终排在可用的规划路线之后。多日推荐继续依赖单独核对过夜条件的路线。
 
+### 同起终点备选
+
+从同一份湖北 OSM 提取包读取连通步行路网。清单 `data/east_lake_endpoints.json` 记录东湖 9 个起终点对应的原始 OSM 节点。生成器先按距离寻找最短路，再对已使用的边增加代价寻找备选。若轨迹与已选路线太接近，或比最短方案绕行超过 75%，就舍弃。只满足一条路线的组合会如实显示一条。
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.import_routes osm-alternatives data/raw/hubei-latest.osm.pbf --manifest data/east_lake_endpoints.json --export data/raw/east_lake_endpoint_routes.json.gz
+.\.venv\Scripts\python.exe -m scripts.import_routes curated data/raw/east_lake_endpoint_routes.json.gz
+```
+
+当前生成文件在 `data/seeds/east_lake_endpoint_routes.json.gz`。其中 72 组有方向的组合各有 1–3 条方案，合计 204 条。最短方案是基于本次提取的路网和步行筛选条件计算的，距离不代表所有现场路况。起终点模式支持单日及预设节点，实时封路和任意地图点现场导航暂无支持。派生路网数据遵守 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)，© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)。
+
 ## 页面使用的接口
 
 | 操作 | 接口 |
 |---|---|
-| 推荐 | `POST /api/recommendations` |
+| 推荐 | `POST /api/recommendations`。可加 `start_id`、`end_id` 查询同起终点方案。 |
+| 起终点清单 | `GET /api/endpoint-pairs?region=武汉东湖` |
 | 预览换营地 | `POST /api/plans/preview` 或 `POST /api/itineraries/{id}/preview` |
 | 保存与读取 | `POST /api/itineraries`、`GET /api/itineraries`、`GET /api/itineraries/{id}` |
 | 更新营地或完成状态 | `PATCH /api/itineraries/{id}`，提交当前 `revision` |

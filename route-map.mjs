@@ -171,9 +171,18 @@ export async function openComparisonMap(candidates, onView) {
       button.textContent = '查看此路线';
       button.addEventListener('click', () => onView(index));
       popup.append(text, button);
-      line.bindPopup(popup);
+      line.bindTooltip(text.cloneNode(true)).bindPopup(popup);
       bounds.extend(line.getBounds());
     });
+    const first = available[0];
+    const pair = first.plan.route.endpoint_pair;
+    if (pair && available.every(({ plan }) =>
+      plan.route.endpoint_pair?.start_id === pair.start_id && plan.route.endpoint_pair?.end_id === pair.end_id)) {
+      const start = first.data.nodes[0];
+      const end = first.data.nodes.at(-1);
+      if (start?.point) marker(map, start.point, '起', pair.start_name);
+      if (end?.point) marker(map, end.point, '终', pair.end_name);
+    }
     map.fitBounds(bounds, { padding: [24, 24], maxZoom: 16, animate: false });
   } catch (error) {
     closeRouteMap();

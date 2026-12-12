@@ -1,6 +1,7 @@
 """Build selected routes from connected OSM ways and reviewed waypoint nodes."""
 
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
 from heapq import heappop, heappush
 from pathlib import Path
@@ -52,24 +53,26 @@ class WalkingNetwork:
         self.points: dict[int, Point] = {}
         self.neighbors: dict[int, list[Edge]] = defaultdict(list)
 
-    def path(self, start: int, target: int) -> list[Edge]:
+    def path(
+        self, start: int, target: int, *, cost: Callable[[int, Edge], float] | None = None
+    ) -> list[Edge]:
         if start not in self.points or target not in self.points:
             raise ValueError(f"OSM 规划节点 {start} 或 {target} 未出现在所选范围的步行路网中。")
         costs = {start: 0.0}
         previous: dict[int, tuple[int, Edge]] = {}
         queue = [(0.0, start)]
         while queue:
-            cost, node = heappop(queue)
+            current_cost, node = heappop(queue)
             if node == target:
                 steps = []
                 while node != start:
                     node, edge = previous[node]
                     steps.append(edge)
                 return steps[::-1]
-            if cost != costs[node]:
+            if current_cost != costs[node]:
                 continue
             for edge in self.neighbors[node]:
-                new_cost = cost + edge.weight
+                new_cost = current_cost + (cost(node, edge) if cost else edge.weight)
                 if edge.target not in costs or new_cost < costs[edge.target]:
                     costs[edge.target] = new_cost
                     previous[edge.target] = (node, edge)
@@ -77,27 +80,49 @@ class WalkingNetwork:
         raise ValueError(f"OSM 规划节点 {start} 和 {target} 之间没有连通的步行路径。")
 
 
-def _read_network(path: Path, bounds: tuple[float, float, float, float]) -> WalkingNetwork:
+def _read_network(
+    path: Path, bounds: tuple[float, float, float, float], *, strict: bool = False
+) -> WalkingNetwork:
     south, west, north, east = bounds
     network = WalkingNetwork()
 
+    restricted = {"no", "private", "customers", "permit"}
+    explicit_foot = {"yes", "designated", "permissive"}
+    blocked = set()
+
     class Handler(osmium.SimpleHandler):
+        def node(self, node):
+            if strict and (
+                node.tags.get("foot") in restricted
+                or node.tags.get("access") in restricted and node.tags.get("foot") not in explicit_foot
+            ):
+                blocked.add(node.id)
+
         def way(self, way):
             tags = way.tags
             road = tags.get("highway")
             access = tags.get("access")
-            restricted = {"no", "private", "customers", "permit"}
             if tags.get("motorroad") == "yes" or tags.get("foot") in restricted:
                 return
-            if access in restricted and tags.get("foot") not in {"yes", "designated", "permissive"}:
+            if access in restricted and tags.get("foot") not in explicit_foot:
                 return
             if not _is_walkable_candidate(tags) and road not in {"secondary", "tertiary"}:
+                return
+            if strict and (
+                tags.get("area") == "yes"
+                or tags.get("indoor") == "yes"
+                or bool(tags.get("access:conditional") or tags.get("foot:conditional"))
+                or access == "destination" and tags.get("foot") not in explicit_foot
+                or road == "cycleway" and tags.get("foot") not in explicit_foot
+                or tags.get("sidewalk") in {"no", "none"} and road in {"secondary", "tertiary"}
+                or tags.get("sac_scale") not in {None, "hiking"}
+            ):
                 return
             rough = tags.get("surface") in ROUGH_SURFACES
             penalty = {"secondary": 2, "tertiary": 1.4}.get(road, 1)
             previous = None
             for node in way.nodes:
-                if not node.location.valid() or not (south <= node.lat <= north and west <= node.lon <= east):
+                if node.ref in blocked or not node.location.valid() or not (south <= node.lat <= north and west <= node.lon <= east):
                     previous = None
                     continue
                 point = Point(latitude=node.lat, longitude=node.lon)
@@ -106,8 +131,11 @@ def _read_network(path: Path, bounds: tuple[float, float, float, float]) -> Walk
                     meters = _length_meters((network.points[previous], point), rounded=False)
                     if meters > 0:
                         cost = meters * penalty
-                        network.neighbors[previous].append(Edge(node.ref, way.id, meters, cost, rough))
-                        network.neighbors[node.ref].append(Edge(previous, way.id, meters, cost, rough))
+                        direction = tags.get("oneway:foot") if strict else None
+                        if direction != "-1":
+                            network.neighbors[previous].append(Edge(node.ref, way.id, meters, cost, rough))
+                        if direction not in {"yes", "1", "true"}:
+                            network.neighbors[node.ref].append(Edge(previous, way.id, meters, cost, rough))
                 previous = node.ref
 
     Handler().apply_file(str(path), locations=True)

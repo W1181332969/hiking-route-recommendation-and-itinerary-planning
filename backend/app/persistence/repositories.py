@@ -1,7 +1,9 @@
+from __future__ import annotations
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.domain.route import Route
+from app.domain.route import EndpointPair, Route
 from .models import ItineraryRow, NodeRow, OvernightRow, RouteRow, SegmentRow
 
 
@@ -30,14 +32,26 @@ class RouteRepository:
         return route_data(row) if row else None
 
     def list(
-        self, region: str | None = None, *, include_catalog: bool = True, include_geometry: bool = True
+        self, region: str | None = None, *, include_catalog: bool = True, include_geometry: bool = True,
+        endpoints: tuple[str, str] | None = None,
     ) -> list[Route]:
         query = select(RouteRow).order_by(RouteRow.id)
         if region is not None:
             query = query.where(RouteRow.region == region)
+        start = RouteRow.details["endpoint_pair"]["start_id"].as_string()
+        end = RouteRow.details["endpoint_pair"]["end_id"].as_string()
+        if endpoints is None:
+            query = query.where(start.is_(None))
+        else:
+            query = query.where(start == endpoints[0], end == endpoints[1])
         if not include_catalog:
             query = query.where(RouteRow.details["is_catalog_segment"].as_boolean().is_not(True))
         return [route_data(row, include_geometry=include_geometry) for row in self.session.scalars(query)]
+
+    def endpoint_pairs(self, region: str) -> list[EndpointPair]:
+        field = RouteRow.details["endpoint_pair"]
+        query = select(field).where(RouteRow.region == region, field["start_id"].as_string().is_not(None))
+        return [EndpointPair.model_validate(record) for record in self.session.scalars(query)]
 
     def put(self, route: Route, *, only_missing: bool = False) -> bool:
         row = self.session.get(RouteRow, route.id)

@@ -256,3 +256,28 @@ def test_bulk_catalog_is_single_day_and_curated_candidates_rank_first(client):
     assert len(points["segments"][0]) >= 2
     multi = client.post("/api/recommendations?include_catalog=true", json=dict(preferences, days=2)).json()
     assert multi and all(not plan["route"]["is_catalog_segment"] for plan in multi)
+
+
+def test_same_start_and_end_returns_distinct_saveable_tracks(client):
+    result = client.get("/api/endpoint-pairs", params={"region": "武汉东湖"}).json()
+    pair = next(option for option in result if option["start_id"] == "botanical" and option["end_id"] == "forest-west")
+    assert pair["options"] == 3
+    preferences = dict(PREFERENCES, region="武汉东湖", mode="light", days=1, limit=8)
+    url = "/api/recommendations?start_id=botanical&end_id=forest-west"
+    response = client.post(url, json=preferences)
+    assert response.status_code == 200
+    plans = response.json()
+    assert len(plans) == 3
+    assert [plan["total_distance_meters"] for plan in plans] == [4077, 4396, 5067]
+    tracks = [client.get(f"/api/routes/{plan['route_id']}/map").json() for plan in plans]
+    assert all(track["nodes"] == tracks[0]["nodes"] for track in tracks)
+    assert len({str(track["segments"]) for track in tracks}) == 3
+    shorter = client.post(url, json=dict(preferences, limit=4.1)).json()
+    assert [plan["route_id"] for plan in shorter] == [plans[0]["route_id"]]
+    assert client.post(url, json=dict(preferences, days=2)).status_code == 422
+    assert client.post("/api/recommendations?start_id=botanical&end_id=botanical", json=preferences).status_code == 422
+    reverse = client.post("/api/recommendations?start_id=forest-west&end_id=botanical", json=preferences).json()
+    assert reverse[0]["days"][0]["start"] == pair["end_name"]
+    saved = client.post("/api/itineraries", json={"route_id": plans[-1]["route_id"], "preferences": preferences})
+    assert saved.status_code == 201
+    assert client.get(f"/api/itineraries/{saved.json()['id']}/map").json() == tracks[-1]

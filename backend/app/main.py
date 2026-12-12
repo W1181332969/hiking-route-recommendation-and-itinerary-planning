@@ -22,7 +22,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         engine = database_engine(settings.database)
         try:
             migrate(engine)
-            for path in sorted((BACKEND_DIR / "data" / "seeds").glob("*.json")):
+            seed_directory = BACKEND_DIR / "data" / "seeds"
+            for path in sorted([*seed_directory.glob("*.json"), *seed_directory.glob("*.json.gz")]):
                 import_routes(engine, load_curated(path), only_missing=True)
             application.state.engine = engine
             yield

@@ -52,6 +52,14 @@ class RouteSegment(RouteData):
     geometry: list[Point] = Field(default_factory=list)
 
 
+class EndpointPair(RouteData):
+    start_id: RouteId
+    end_id: RouteId
+    start_name: Text
+    end_name: Text
+    order: int = Field(ge=1)
+
+
 class Route(RouteData):
     id: RouteId
     name: Text
@@ -59,6 +67,7 @@ class Route(RouteData):
     surface: Text
     source_kind: Literal["demo", "published", "osm"]
     is_catalog_segment: bool = False
+    endpoint_pair: EndpointPair | None = None
     source_url: HttpUrl | None = None
     source_references: list[HttpUrl] = Field(default_factory=list)
     snow: bool = False

@@ -1,5 +1,5 @@
 import { capacity, equipment, isCalendarDate, modeLabel } from './equipment.mjs';
-import { getSaved, listSaved, previewPlan, recommendRoutes, savePlan, updateSaved } from './api.mjs';
+import { getSaved, listSaved, loadEndpointPairs, previewPlan, recommendRoutes, savePlan, updateSaved } from './api.mjs';
 import { closeRouteMap, openComparisonMap, openRouteMap, routeMapMarkup } from './route-map.mjs';
 import { loadForecast, planDates, sunProtection } from './forecast.mjs';
 
@@ -20,6 +20,9 @@ let page = { screen: 'settings' };
 let forecastRequest;
 let screenRequest;
 let busyPage;
+let pairsRequest;
+let availablePairs = [];
+let endpointsReady = false;
 
 const esc = (input) => String(input).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const minutes = (value) => `${Math.floor(value / 60) ? `${Math.floor(value / 60)} 小时 ` : ''}${value % 60 ? `${value % 60} 分` : ''}`.trim();
@@ -63,10 +66,11 @@ async function renderCandidates(data, signal) {
   suggestions = [];
   output.textContent = '正在查询路线…';
   try {
+    const endpoints = data.use_endpoints === 'yes' ? { start: data.start_id, end: data.end_id } : undefined;
     const results = await recommendRoutes({
       mode: data.mode, region: data.region, date: data.date, days: Number(data.days),
       novice: data.experience === 'novice', limit: Number(data.limit), unit: data.unit,
-    }, signal);
+    }, signal, endpoints);
     if (signal.aborted) return;
     suggestions = results;
   } catch (error) {
@@ -79,7 +83,9 @@ async function renderCandidates(data, signal) {
     return;
   }
   candidatePage = 0;
+  const pair = suggestions[0].route.endpoint_pair;
   output.innerHTML = `
+    ${pair ? `<h2>${esc(pair.start_name)} → ${esc(pair.end_name)}</h2>` : ''}
     <div class="candidate-filters">
       <label>搜索路线<input type="search" id="candidate-search" placeholder="路线名或 OSM 编号"></label>
       <label>数据范围<select id="candidate-filter">
@@ -97,6 +103,12 @@ async function renderCandidates(data, signal) {
     <div class="cards" id="candidate-cards"></div>
     <div id="candidate-pages" class="actions" aria-label="候选路线分页"></div>`;
   renderCandidatePage();
+  if (pair) showCandidateMap();
+}
+
+function showCandidateMap() {
+  $('#candidate-map-view').hidden = false;
+  void openComparisonMap(displayedCandidates, (index) => viewCandidate(index, 'map'));
 }
 
 function renderCandidatePage() {
@@ -117,7 +129,7 @@ function renderCandidatePage() {
   $('#candidate-map-actions').hidden = !displayedCandidates.length;
   $('#candidate-cards').innerHTML = displayedCandidates.map(({ plan, index }) => `
     <article class="candidate"><div><h3>${esc(plan.route.name)}</h3><p>${plan.km} 公里 · ${ascentLabel(plan.ascent)} · 单日最长约 ${minutes(plan.maxMinutes)}</p>
-    <p class="hint">${esc(plan.route.surface)} · ${plan.route.is_catalog_segment ? '路网候选，通行状态待核对' : sourceLabel[plan.route.sourceKind]}${plan.completed ? ' · 已走过，排序已调低' : ''}</p></div>
+    <p class="hint">${esc(plan.route.surface)} · ${plan.route.is_catalog_segment ? '路网候选，通行状态待核对' : sourceLabel[plan.route.sourceKind]}${plan.completed ? (plan.route.endpoint_pair ? ' · 已走过' : ' · 已走过，排序已调低') : ''}</p></div>
     <div class="candidate-actions"><button data-route="${index}" type="button">查看行程</button><button data-route="${index}" data-view="map" type="button">路线地图</button><button data-route="${index}" data-view="equipment" type="button">装备清单</button></div></article>`).join('') || '<p class="empty">没有匹配此搜索条件的路线。</p>';
   $('#candidate-pages').innerHTML = totalPages > 1 ? `
     <button type="button" data-candidates="previous" ${candidatePage === 0 ? 'disabled' : ''}>上一页</button>
@@ -126,6 +138,54 @@ function renderCandidatePage() {
 
 function updateLimitMax() {
   form.elements.limit.max = form.elements.unit.value === 'hours' ? '24' : '100';
+}
+
+function fillEndpoints(select, choices, selected) {
+  select.replaceChildren(...choices.map(([id, name]) => new Option(name, id)));
+  if (choices.some(([id]) => id === selected)) select.value = selected;
+}
+
+function chooseDestination(preferred) {
+  const options = availablePairs.filter((pair) => pair.start_id === form.elements.start_id.value);
+  fillEndpoints(form.elements.end_id, options.map((pair) => [pair.end_id, pair.end_name]), preferred);
+  const selection = options.find((pair) => pair.end_id === form.elements.end_id.value);
+  $('#endpoint-note').textContent = selection
+    ? `有 ${selection.options} 条路网方案，推荐时会按每日上限继续筛选。`
+    : '当前起点没有可选的终点。';
+}
+
+async function syncEndpoints(startId, endId) {
+  const supported = form.elements.region.value === '武汉东湖';
+  const toggle = form.elements.use_endpoints;
+  const fields = $('#endpoint-fields');
+  const status = $('#endpoint-note');
+  const start = form.elements.start_id;
+  const end = form.elements.end_id;
+  $('#endpoint-options').hidden = !supported;
+  toggle.disabled = !supported;
+  if (!supported) toggle.checked = false;
+  fields.hidden = !toggle.checked;
+  start.disabled = end.disabled = true;
+  endpointsReady = false;
+  status.textContent = '';
+  if (!toggle.checked) return;
+
+  status.textContent = '正在读取可用的起终点…';
+  try {
+    pairsRequest ??= loadEndpointPairs('武汉东湖');
+    availablePairs = await pairsRequest;
+    if (!toggle.checked || toggle.disabled) return;
+    const starts = new Map(availablePairs.map((pair) => [pair.start_id, pair.start_name]));
+    fillEndpoints(start, Array.from(starts), startId || 'botanical');
+    chooseDestination(endId || 'forest-west');
+    endpointsReady = Boolean(start.value && end.value);
+    start.disabled = end.disabled = !endpointsReady;
+  } catch (error) {
+    pairsRequest = undefined;
+    if (toggle.checked && !toggle.disabled) {
+      status.textContent = `${error.message} 可以取消勾选后重试。`;
+    }
+  }
 }
 
 function restoreSettings(fields) {
@@ -138,6 +198,8 @@ function restoreSettings(fields) {
   }
   updateLimitMax();
   showDateError('');
+  form.elements.use_endpoints.checked = fields.use_endpoints === 'yes';
+  void syncEndpoints(fields.start_id, fields.end_id);
 }
 
 function showDateError(message) {
@@ -313,12 +375,33 @@ form.elements.unit.addEventListener('change', () => {
   updateLimitMax();
   form.elements.limit.value = form.elements.unit.value === 'hours' ? '5' : '10';
 });
+form.elements.use_endpoints.addEventListener('change', () => {
+  if (form.elements.use_endpoints.checked) form.elements.days.value = '1';
+  void syncEndpoints(form.elements.start_id.value, form.elements.end_id.value);
+});
+form.elements.region.addEventListener('change', () => void syncEndpoints());
+form.elements.days.addEventListener('change', () => {
+  if (form.elements.days.value !== '1' && form.elements.use_endpoints.checked) {
+    form.elements.use_endpoints.checked = false;
+    void syncEndpoints();
+  }
+});
+form.elements.start_id.addEventListener('change', () => chooseDestination(form.elements.end_id.value));
+form.elements.end_id.addEventListener('change', () => {
+  const pair = availablePairs.find((item) =>
+    item.start_id === form.elements.start_id.value && item.end_id === form.elements.end_id.value);
+  if (pair) $('#endpoint-note').textContent = `有 ${pair.options} 条路网方案，推荐时会按每日上限继续筛选。`;
+});
 form.addEventListener('submit', (event) => {
   event.preventDefault();
   const message = validateDate();
   showDateError(message);
   if (message) {
     dateInput.focus();
+    return;
+  }
+  if (form.elements.use_endpoints.checked && !endpointsReady) {
+    $('#endpoint-note').textContent = '请等待起终点选项加载完成。';
     return;
   }
   navigate({ screen: 'candidates', fields: Object.fromEntries(new FormData(form)) });
@@ -351,8 +434,7 @@ output.addEventListener('click', (event) => {
     return;
   }
   if (button.dataset.candidates === 'map') {
-    $('#candidate-map-view').hidden = false;
-    void openComparisonMap(displayedCandidates, (index) => viewCandidate(index, 'map'));
+    showCandidateMap();
   } else if (button.dataset.candidates) {
     candidatePage += button.dataset.candidates === 'next' ? 1 : -1;
     renderCandidatePage();
@@ -444,6 +526,7 @@ if (window.history.state?.hikingApiPage) showPage(window.history.state.hikingApi
 else {
   const priorSubmission = new URLSearchParams(window.location.search);
   if (priorSubmission.has('date')) restoreSettings(Object.fromEntries(priorSubmission));
+  else void syncEndpoints();
   window.history.replaceState({ hikingApiPage: page }, '');
 }
 form.querySelector('button[type="submit"]').disabled = false;
