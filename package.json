@@ -1,0 +1,14 @@
+{
+  "name": "hiking-planner-frontend",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/frontend.test.mjs",
+    "test:browser": "node --test tests/browser/*.test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.59.1"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

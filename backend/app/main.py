@@ -11,6 +11,7 @@ from app.config import BACKEND_DIR, Settings
 from app.importers.curated import load_curated
 from app.frontend import frontend_router
 from app.persistence.database import database_engine, migrate
+from app.services.elevation_catalog import apply_elevation_catalog
 from app.services.route_import import import_routes
 
 
@@ -25,6 +26,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             seed_directory = BACKEND_DIR / "data" / "seeds"
             for path in sorted([*seed_directory.glob("*.json"), *seed_directory.glob("*.json.gz")]):
                 import_routes(engine, load_curated(path), only_missing=True)
+            apply_elevation_catalog(engine, BACKEND_DIR / "data" / "east_lake_elevations.json")
             application.state.engine = engine
             yield
         finally:

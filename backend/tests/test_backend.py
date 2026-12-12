@@ -291,7 +291,7 @@ def test_regions_and_wudang_same_endpoint_routes(client):
     regions = {row["name"]: row for row in client.get("/api/regions").json()}
     assert regions["青溪演示区"]["demo_only"] and not regions["青溪演示区"]["has_endpoint_pairs"]
     assert regions["武汉东湖"]["has_endpoint_pairs"]
-    assert regions["十堰武当山"] == {"name": "十堰武当山", "demo_only": False, "has_endpoint_pairs": True}
+    assert regions["十堰武当山"] == {"name": "十堰武当山", "demo_only": False, "has_endpoint_pairs": True, "has_catalog_segments": False}
 
     pairs = client.get("/api/endpoint-pairs", params={"region": "十堰武当山"}).json()
     assert pairs == [{
@@ -329,5 +329,64 @@ def test_newly_imported_region_is_available_without_frontend_changes(client, dat
         import_routes(engine, [imported])
     finally:
         engine.dispose()
-    assert {"name": "新导入地区", "demo_only": False, "has_endpoint_pairs": True} in client.get("/api/regions").json()
+    assert {"name": "新导入地区", "demo_only": False, "has_endpoint_pairs": True, "has_catalog_segments": False} in client.get("/api/regions").json()
     assert client.get("/api/endpoint-pairs", params={"region": "新导入地区"}).json()[0]["options"] == 1
+
+
+def test_elevation_enrichment_keeps_known_ascent_when_one_span_is_unknown():
+    from app.domain.planner import ItineraryPlanner, Preferences
+
+    route = load_curated(BACKEND_DIR / "data/seeds/original_routes.json")[0]
+    route.segments[0].ascent_meters = 300
+    route.segments[1].ascent_meters = None
+    conditions = Preferences.model_validate(dict(PREFERENCES, days=1, mode="light", unit="hours", limit=5))
+    day = ItineraryPlanner(route, conditions).summarize(0, 2)
+    assert day.ascent_meters is None
+    assert day.estimate_basis == "partial_elevation"
+    assert day.estimated_minutes == 190
+
+
+def test_list_and_map_batch_are_separate_and_catalog_is_opt_in(client):
+    listing = client.get("/api/routes").json()
+    assert all("segments" not in row and "nodes" not in row for row in listing)
+    assert client.get("/api/routes/maps", params=[("ids", "wudang-qing-trail"), ("ids", "unknown")]).json() == {
+        "wudang-qing-trail": client.get("/api/routes/wudang-qing-trail/map").json(),
+    }
+    assert client.get("/api/routes/maps").status_code == 422
+    assert client.get("/api/routes/maps", params=[("ids", "qingxi")] * 13).status_code == 422
+
+    conditions = dict(PREFERENCES, region="武汉东湖", days=1, mode="light", unit="hours", limit=5)
+    ordinary = client.post("/api/recommendations", json=conditions).json()
+    assert all(not plan["route"]["is_catalog_segment"] for plan in ordinary)
+    assert ordinary[0]["days"][0]["estimate_basis"] == "elevation"
+    published = next(plan for plan in ordinary if plan["route_id"] == "shuxiang")
+    assert published["time_limit_unconfirmed"]
+    assert published["days"][0]["estimate_basis"] == "distance_only"
+    bulk = client.post("/api/recommendations?catalog_only=true", json=conditions).json()
+    assert len(bulk) == 86
+    assert all(plan["route"]["is_catalog_segment"] for plan in bulk)
+    assert all(plan["days"][0]["ascent_meters"] is not None and not plan["time_limit_unconfirmed"] for plan in bulk)
+
+
+def test_elevation_catalog_checks_geometry_and_preserves_existing_values(client, database):
+    from app.persistence.models import SegmentRow
+    from app.services.elevation_catalog import apply_elevation_catalog
+
+    engine = database_engine(database)
+    catalog = BACKEND_DIR / "data" / "east_lake_elevations.json"
+    try:
+        with Session(engine) as session, session.begin():
+            computed = session.get(SegmentRow, ("od-botanical-forest-west-1", 0))
+            adjusted = session.get(SegmentRow, ("od-botanical-forest-west-2", 0))
+            missing = session.get(SegmentRow, ("od-botanical-forest-west-3", 0))
+            assert computed.details["ascent_meters"] > 0
+            computed.details = {**computed.details, "ascent_meters": 501}
+            adjusted.details = {**adjusted.details, "geometry": [], "ascent_meters": None}
+            missing.details = {**missing.details, "ascent_meters": None}
+        apply_elevation_catalog(engine, catalog)
+        with Session(engine) as session:
+            assert session.get(SegmentRow, ("od-botanical-forest-west-1", 0)).details["ascent_meters"] == 501
+            assert session.get(SegmentRow, ("od-botanical-forest-west-2", 0)).details["ascent_meters"] is None
+            assert session.get(SegmentRow, ("od-botanical-forest-west-3", 0)).details["ascent_meters"] > 0
+    finally:
+        engine.dispose()

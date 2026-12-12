@@ -52,6 +52,7 @@ class Plan(BaseModel):
     total_distance_meters: int
     peak_minutes: int
     estimated_without_full_ascent: bool
+    time_limit_unconfirmed: bool = False
     completed_before: bool
     score: float
 

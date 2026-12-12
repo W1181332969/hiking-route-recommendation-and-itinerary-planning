@@ -1,4 +1,4 @@
-import { getRouteMap } from './api.mjs';
+import { getRouteMap, getRouteMaps } from './api.mjs';
 
 const colors = ['#186cc9', '#c84e26', '#117b64', '#8246b2', '#9c6614', '#087f99', '#a43c6c'];
 const attribution = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
@@ -136,21 +136,15 @@ export async function openComparisonMap(candidates, onView) {
   active = state;
   element.hidden = true;
   status.textContent = '正在加载本页候选轨迹…';
-  const tracks = await Promise.allSettled(candidates.map(async ({ plan, index }) => ({
-    plan, index, data: await getRouteMap(plan.route.id, null, controller.signal),
-  })));
-  if (active !== state) return;
-  const available = tracks
-    .filter((result) => result.status === 'fulfilled')
-    .map((result) => result.value)
-    .filter(({ data }) => data.segments.some((segment) => segment.length >= 2));
-  if (!available.length) {
-    status.textContent = tracks.some((result) => result.status === 'rejected')
-      ? '轨迹加载失败，请重试。' : '本页候选暂无可用的轨迹坐标。';
-    return;
-  }
-
   try {
+    const tracks = await getRouteMaps(candidates.map(({ plan }) => plan.route.id), controller.signal);
+    if (active !== state) return;
+    const available = candidates.map((candidate) => ({ ...candidate, data: tracks[candidate.plan.route.id] }))
+      .filter(({ data }) => data?.segments.some((segment) => segment.length >= 2));
+    if (!available.length) {
+      status.textContent = '本页候选暂无可用的轨迹坐标。';
+      return;
+    }
     const count = `${available.length} / ${candidates.length} 条有可显示的轨迹`;
     status.textContent = `${count}。点击地图上的路线可打开详情。`;
     element.hidden = false;
@@ -185,6 +179,7 @@ export async function openComparisonMap(candidates, onView) {
     }
     map.fitBounds(bounds, { padding: [24, 24], maxZoom: 16, animate: false });
   } catch (error) {
+    if (active !== state) return;
     closeRouteMap();
     element.hidden = true;
     status.textContent = `地图暂不可用。${error.message}`;

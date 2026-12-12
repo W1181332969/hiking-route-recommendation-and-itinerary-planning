@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { dayView, getRouteMaps, planView, recommendRoutes } from '../api.mjs';
+import { estimateLabel, paginateCandidates } from '../candidates.mjs';
+import { isCalendarDate } from '../equipment.mjs';
+
+const day = {
+  start_index: 0, end_index: 2, start: '入口', end: '出口', distance_meters: 3250,
+  ascent_meters: null, estimated_minutes: 75, rough: true, night: null, estimate_basis: 'partial_elevation',
+};
+const route = {
+  id: 'sample-route', name: '示例', source_kind: 'osm', source_url: 'https://example.org',
+  weather_point: { latitude: 30, longitude: 114, timezone: 'Asia/Shanghai' }, demo_forecast: [],
+};
+const plan = {
+  route, preferences: { days: 1, mode: 'light' }, days: [day], alternatives: [[]],
+  total_distance_meters: 3250, estimated_without_full_ascent: true, peak_minutes: 75,
+  completed_before: false, time_limit_unconfirmed: true,
+};
+
+test('day mapping preserves missing ascent and converts metres to kilometres', () => {
+  assert.deepEqual(dayView(day), {
+    from: 0, to: 2, start: '入口', end: '出口', km: 3.25, ascent: null, minutes: 75,
+    rough: true, night: null, estimateBasis: 'partial_elevation',
+  });
+});
+
+test('plan mapping preserves the route source and time uncertainty', () => {
+  const view = planView(plan);
+  assert.equal(view.route.source, 'https://example.org');
+  assert.equal(view.route.weatherPoint, route.weather_point);
+  assert.equal(view.ascent, null);
+  assert.equal(view.timeLimitUnconfirmed, true);
+});
+
+test('heavy route alternatives preserve arrival directions and are attached to the correct day', () => {
+  const view = planView({
+    ...plan, preferences: { days: 2, mode: 'heavy' }, days: [day, day],
+    alternatives: [[{ node_index: 1, name: '营地', today: day, tomorrow: day }], []],
+  });
+  assert.equal(view.trail[0].alternatives[0].status, '进度落后');
+  assert.equal(view.trail[1].alternatives, undefined);
+});
+
+test('filter retains the original candidate index across pagination', () => {
+  const candidates = Array.from({ length: 26 }, (_, index) => ({ route: { name: `步道 ${index}` } }));
+  assert.equal(paginateCandidates(candidates, '', 1).entries[0].index, 12);
+  const filtered = paginateCandidates(candidates, ' 步道 25 ', 9);
+  assert.deepEqual(filtered.entries.map(({index}) => index), [25]);
+  assert.equal(filtered.index, 0);
+});
+
+test('an empty filter result produces a safe empty page', () => {
+  assert.deepEqual(paginateCandidates([plan], '缺失路线', -1), {
+    index: 0, totalPages: 1, count: 0, entries: [],
+  });
+});
+
+test('calendar dates handle leap years and reject invalid dates', () => {
+  assert.equal(isCalendarDate('2028-02-29'), true);
+  for (const date of ['2026-02-29', '2028-04-31', '2028-2-9', 'invalid']) {
+    assert.equal(isCalendarDate(date), false);
+  }
+});
+
+test('estimate labels distinguish missing and complete elevation', () => {
+  assert.equal(estimateLabel([{ estimateBasis: 'distance_only' }]), '仅按里程估算');
+  assert.equal(estimateLabel([{ estimateBasis: 'elevation' }]), '按里程和爬升估算');
+  assert.equal(estimateLabel([{ estimateBasis: 'public_reference' }]), '含公开用时参考');
+});
+
+test('normal recommendations omit catalogue mode and multiple maps use one request', async (t) => {
+  const paths = [];
+  t.mock.method(globalThis, 'fetch', async (path) => {
+    paths.push(path);
+    return new Response(path.includes('/maps?') ? '{}' : '[]');
+  });
+  await recommendRoutes({ days: 1 });
+  await recommendRoutes({ days: 1 }, undefined, undefined, true);
+  await getRouteMaps(['a', 'b']);
+  assert.deepEqual(paths, [
+    '/api/recommendations', '/api/recommendations?catalog_only=true', '/api/routes/maps?ids=a&ids=b',
+  ]);
+});

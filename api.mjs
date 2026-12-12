@@ -33,15 +33,15 @@ async function request(path, { method = 'GET', body, signal, notFoundMessage } =
   }
 }
 
-function dayView(day) {
+export function dayView(day) {
   return {
     from: day.start_index, to: day.end_index, start: day.start, end: day.end,
     km: day.distance_meters / 1000, ascent: day.ascent_meters, minutes: day.estimated_minutes,
-    rough: day.rough, night: day.night, usesReferenceTime: day.uses_reference_time,
+    rough: day.rough, night: day.night, estimateBasis: day.estimate_basis,
   };
 }
 
-function planView(plan) {
+export function planView(plan) {
   const route = {
     ...plan.route, source: plan.route.source_url, sourceKind: plan.route.source_kind,
     weatherPoint: plan.route.weather_point, demoForecast: plan.route.demo_forecast,
@@ -58,7 +58,7 @@ function planView(plan) {
   return {
     route, preferences: plan.preferences, trail, km: plan.total_distance_meters / 1000,
     ascent: plan.estimated_without_full_ascent ? null : trail.reduce((total, day) => total + day.ascent, 0),
-    maxMinutes: plan.peak_minutes, completed: plan.completed_before,
+    maxMinutes: plan.peak_minutes, completed: plan.completed_before, timeLimitUnconfirmed: plan.time_limit_unconfirmed,
   };
 }
 
@@ -66,13 +66,13 @@ const savedView = (entry) => ({ ...entry, plan: planView(entry.plan) });
 const pathFor = (id) => '/itineraries/' + encodeURIComponent(id);
 const submit = (path, body) => request(path, { method: 'POST', body });
 
-export async function recommendRoutes(preferences, signal, endpoints) {
+export async function recommendRoutes(preferences, signal, endpoints, catalogOnly = false) {
   const params = new URLSearchParams();
   if (endpoints) {
     params.set('start_id', endpoints.start);
     params.set('end_id', endpoints.end);
-  } else if (preferences.days === 1) {
-    params.set('include_catalog', 'true');
+  } else if (catalogOnly) {
+    params.set('catalog_only', 'true');
   }
   const path = params.size ? '/recommendations?' + params : '/recommendations';
   return (await request(path, { method: 'POST', body: preferences, signal })).map(planView);
@@ -125,4 +125,10 @@ export async function listSaved(signal) {
 export function getRouteMap(routeId, savedId, signal) {
   const path = savedId ? pathFor(savedId) : '/routes/' + encodeURIComponent(routeId);
   return request(path + '/map', { signal });
+}
+
+export function getRouteMaps(routeIds, signal) {
+  const params = new URLSearchParams();
+  for (const id of routeIds) params.append('ids', id);
+  return request('/routes/maps?' + params, { signal });
 }

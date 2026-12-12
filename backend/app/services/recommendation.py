@@ -25,6 +25,7 @@ def describe(
         total_distance_meters=sum(day.distance_meters for day in days),
         peak_minutes=peak,
         estimated_without_full_ascent=any(day.ascent_meters is None for day in days),
+        time_limit_unconfirmed=planner.preferences.unit == "hours" and any(day.time_unconfirmed for day in days),
         completed_before=completed_before,
         score=peak + minutes / 100 + (15 if completed_before else 0),
     )
@@ -32,22 +33,25 @@ def describe(
 
 def recommend(
     session: Session, preferences: Preferences, *, include_catalog: bool = False,
-    endpoints: tuple[str, str] | None = None,
+    endpoints: tuple[str, str] | None = None, catalog_only: bool = False,
 ) -> list[Plan]:
     completed = completed_route_ids(session)
     results = []
     routes = RouteRepository(session).list(
         preferences.region, include_catalog=include_catalog and preferences.days == 1,
-        include_geometry=False, endpoints=endpoints,
+        include_geometry=False, endpoints=endpoints, catalog_only=catalog_only,
     )
     for route in routes:
         planner = ItineraryPlanner(route, preferences)
         days = planner.plan()
         if days:
             results.append(describe(planner, days, route.id in completed))
+    def uncertain(plan: Plan) -> bool:
+        return any(day.time_unconfirmed for day in plan.days)
+
     if endpoints is not None:
-        return sorted(results, key=lambda plan: plan.route.endpoint_pair.order)
-    return sorted(results, key=lambda plan: (plan.route.is_catalog_segment, plan.score, plan.route_id))
+        return sorted(results, key=lambda plan: (uncertain(plan), plan.route.endpoint_pair.order))
+    return sorted(results, key=lambda plan: (plan.route.is_catalog_segment, uncertain(plan), plan.score, plan.route_id))
 
 
 def preview(session: Session, request: PlanRequest) -> tuple[Route, Plan]:

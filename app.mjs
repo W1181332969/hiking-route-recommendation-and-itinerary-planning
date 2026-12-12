@@ -1,3 +1,4 @@
+import { estimateLabel, paginateCandidates } from './candidates.mjs';
 import { capacity, equipment, isCalendarDate, modeLabel } from './equipment.mjs';
 import { getSaved, listSaved, loadEndpointPairs, loadRegions, previewPlan, recommendRoutes, savePlan, updateSaved } from './api.mjs';
 import { closeRouteMap, openComparisonMap, openRouteMap, routeMapMarkup } from './route-map.mjs';
@@ -11,7 +12,6 @@ const trip = $('#trip');
 const output = $('#results');
 const archive = $('#history');
 const screens = { settings: 'intro-heading', candidates: 'results-heading', trip: 'trip-heading', saved: 'saved-heading' };
-const CANDIDATE_PAGE_SIZE = 12;
 let suggestions = [];
 let candidatePage = 0;
 let displayedCandidates = [];
@@ -32,7 +32,7 @@ const localDate = (date) => {
   return new Date(date.getTime() - offset).toISOString().slice(0, 10);
 };
 const ascentLabel = (value) => value === null ? '累计爬升待核实' : `累计爬升 ${value} 米`;
-const brief = (day) => `${day.km} 公里 · ${ascentLabel(day.ascent)} · 约 ${minutes(day.minutes)}${day.usesReferenceTime ? '（公开用时参考）' : ''}`;
+const brief = (day) => `${day.km} 公里 · ${ascentLabel(day.ascent)} · 约 ${minutes(day.minutes)} · ${estimateLabel([day])}`;
 const sourceLabel = { demo: '模拟数据', published: '官方公开里程', osm: 'OSM 路网轨迹' };
 const forecastKey = (plan) => [plan.route.id, plan.preferences.date, plan.preferences.days].join('/');
 
@@ -71,7 +71,7 @@ async function renderCandidates(data, signal) {
     const results = await recommendRoutes({
       mode: data.mode, region: data.region, date: data.date, days: Number(data.days),
       novice: data.experience === 'novice', limit: Number(data.limit), unit: data.unit,
-    }, signal, endpoints);
+    }, signal, endpoints, page.catalogOnly);
     if (signal.aborted) return;
     suggestions = results;
   } catch (error) {
@@ -79,21 +79,21 @@ async function renderCandidates(data, signal) {
     output.innerHTML = `<p class="empty">${esc(error.message)}</p>`;
     return;
   }
+  const allowCatalog = !data.use_endpoints && Number(data.days) === 1
+    && regions.get(data.region)?.has_catalog_segments;
+  const switcher = allowCatalog ? `<p><button type="button" data-candidates="catalog"
+    >${page.catalogOnly ? '返回规划路线' : '浏览步道路段'}</button></p>` : '';
   if (!suggestions.length) {
-    output.innerHTML = '<p class="empty">没有能同时满足天数、每日上限及逐晚过夜条件的路线。可以改选天数或徒步方式，或调整每日上限。</p>';
+    output.innerHTML = switcher + '<p class="empty">没有能同时满足天数、每日上限及逐晚过夜条件的路线。可以改选天数或徒步方式，或调整每日上限。</p>';
     return;
   }
   candidatePage = 0;
   const pair = suggestions[0].route.endpoint_pair;
   output.innerHTML = `
+    ${switcher}
     ${pair ? `<h2>${esc(pair.start_name)} → ${esc(pair.end_name)}</h2>` : ''}
     <div class="candidate-filters">
       <label>搜索路线<input type="search" id="candidate-search" placeholder="路线名或 OSM 编号"></label>
-      <label>数据范围<select id="candidate-filter">
-        <option value="all">全部候选</option>
-        <option value="routes">规划路线</option>
-        <option value="segments">OSM 自动提取路段</option>
-      </select></label>
     </div>
     <p id="candidate-count" class="subtext" role="status"></p>
     <p id="candidate-map-actions"><button type="button" data-candidates="map">在地图上比较本页</button></p>
@@ -115,21 +115,14 @@ function showCandidateMap() {
 function renderCandidatePage() {
   closeRouteMap();
   $('#candidate-map-view').hidden = true;
-  const name = $('#candidate-search').value.trim().toLowerCase();
-  const filter = $('#candidate-filter').value;
-  const matching = suggestions.map((plan, index) => ({ plan, index })).filter(({ plan }) => {
-    const isSegment = plan.route.is_catalog_segment;
-    const matchesSource = filter === 'all' || (filter === 'segments' ? isSegment : !isSegment);
-    return matchesSource && plan.route.name.toLowerCase().includes(name);
-  });
-  const totalPages = Math.max(1, Math.ceil(matching.length / CANDIDATE_PAGE_SIZE));
-  candidatePage = Math.min(Math.max(candidatePage, 0), totalPages - 1);
-  const start = candidatePage * CANDIDATE_PAGE_SIZE;
-  displayedCandidates = matching.slice(start, start + CANDIDATE_PAGE_SIZE);
-  $('#candidate-count').textContent = `找到 ${matching.length} 条候选 · 第 ${candidatePage + 1} / ${totalPages} 页`;
+  const selection = paginateCandidates(suggestions, $('#candidate-search').value, candidatePage);
+  const { totalPages, count } = selection;
+  candidatePage = selection.index;
+  displayedCandidates = selection.entries;
+  $('#candidate-count').textContent = `找到 ${count} 条候选 · 第 ${candidatePage + 1} / ${totalPages} 页`;
   $('#candidate-map-actions').hidden = !displayedCandidates.length;
   $('#candidate-cards').innerHTML = displayedCandidates.map(({ plan, index }) => `
-    <article class="candidate"><div><h3>${esc(plan.route.name)}</h3><p>${plan.km} 公里 · ${ascentLabel(plan.ascent)} · 单日最长约 ${minutes(plan.maxMinutes)}</p>
+    <article class="candidate"><div><h3>${esc(plan.route.name)}</h3><p>${plan.km} 公里 · ${ascentLabel(plan.ascent)} · 单日最长约 ${minutes(plan.maxMinutes)} · ${estimateLabel(plan.trail)}${plan.timeLimitUnconfirmed ? ' · 是否符合时间上限待核对' : ''}</p>
     <p class="hint">${esc(plan.route.surface)} · ${plan.route.is_catalog_segment ? '路网候选，通行状态待核对' : sourceLabel[plan.route.sourceKind]}${plan.completed ? (plan.route.endpoint_pair ? ' · 已走过' : ' · 已走过，排序已调低') : ''}</p></div>
     <div class="candidate-actions"><button data-route="${index}" type="button">查看行程</button><button data-route="${index}" data-view="map" type="button">路线地图</button><button data-route="${index}" data-view="equipment" type="button">装备清单</button></div></article>`).join('') || '<p class="empty">没有匹配此搜索条件的路线。</p>';
   $('#candidate-pages').innerHTML = totalPages > 1 ? `
@@ -306,7 +299,7 @@ function tripContent(plan, view) {
   if (view === 'map') return routeMapMarkup(plan);
   if (view === 'itinerary') return `
     ${preferences.novice ? '<p class="callout">新手提示：爬升和碎石路段会增加用时。估时包含休息。</p>' : ''}
-    ${plan.ascent === null ? '<p class="hint">累计爬升待核实，用时先按里程估算。</p>' : ''}
+    ${plan.ascent === null ? '<p class="hint">累计爬升资料不完整，估时依据见逐日路线。</p>' : ''}
     ${route.sourceKind === 'osm' ? `<p class="hint">${route.is_catalog_segment
       ? '此路段由公开路网自动提取。现场通行和路况尚未核对。'
       : '里程与爬升按地图资料估算。住宿接驳与房况请在出发前确认。'}</p>` : ''}
@@ -429,7 +422,7 @@ function viewCandidate(index, view = 'itinerary') {
 }
 
 function changeCandidateFilter(event) {
-  if (!event.target.matches('#candidate-search, #candidate-filter')) return;
+  if (event.target.id !== 'candidate-search') return;
   candidatePage = 0;
   renderCandidatePage();
 }
@@ -443,7 +436,14 @@ output.addEventListener('click', (event) => {
     viewCandidate(Number(button.dataset.route), button.dataset.view);
     return;
   }
-  if (button.dataset.candidates === 'map') {
+  if (button.dataset.candidates === 'catalog') {
+    closeRouteMap();
+    screenRequest?.abort();
+    screenRequest = new AbortController();
+    page = { ...page, catalogOnly: !page.catalogOnly };
+    history.replaceState({ hikingApiPage: page }, '');
+    void renderCandidates(page.fields, screenRequest.signal);
+  } else if (button.dataset.candidates === 'map') {
     showCandidateMap();
   } else if (button.dataset.candidates) {
     candidatePage += button.dataset.candidates === 'next' ? 1 : -1;

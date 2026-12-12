@@ -24,14 +24,18 @@ def endpoint_pairs(region: str, session: Database) -> list[EndpointAvailability]
 @router.post("/recommendations")
 def recommend(
     preferences: Preferences, session: Database, include_catalog: bool = False,
-    start_id: RouteId | None = None, end_id: RouteId | None = None,
+    start_id: RouteId | None = None, end_id: RouteId | None = None, catalog_only: bool = False,
 ) -> list[Plan]:
     endpoints = None
     if start_id is not None or end_id is not None:
         if not start_id or not end_id or start_id == end_id or preferences.days != 1:
             raise HTTPException(422, "请选择不同的起终点，并将行程设为 1 天。")
         endpoints = (start_id, end_id)
-    return recommendation.recommend(session, preferences, include_catalog=include_catalog, endpoints=endpoints)
+    if catalog_only and (endpoints or preferences.days != 1):
+        raise HTTPException(422, "步道路段浏览仅支持单日，且不能指定起终点。")
+    return recommendation.recommend(
+        session, preferences, include_catalog=include_catalog, endpoints=endpoints, catalog_only=catalog_only
+    )
 
 
 @router.post("/plans/preview")

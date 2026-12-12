@@ -40,6 +40,11 @@ class Day:
     night: str | None = None
     rough: bool = False
     uses_reference_time: bool = False
+    estimate_basis: Literal["elevation", "public_reference", "partial_elevation", "distance_only", "legacy"] = "legacy"
+
+    @property
+    def time_unconfirmed(self) -> bool:
+        return self.estimate_basis in {"partial_elevation", "distance_only"}
 
 
 @dataclass(frozen=True)
@@ -71,14 +76,33 @@ class ItineraryPlanner:
         load = 1.18 if self.preferences.mode == "heavy" else 1
         rough = any(span.rough for span in spans)
         surface = 1.12 if rough else 1
-        minutes = ceil(((distance / 1000 / speed + (ascent or 0) / 500) * load * surface * 60 + 12) / 5) * 5
-        reference = sum(span.reference_minutes or 0 for span in spans)
-        using_reference = reference > minutes
-        if using_reference:
-            minutes = reference
+        movement = [
+            (span.distance_meters / 1000 / speed + (span.ascent_meters or 0) / 500) * load * surface * 60
+            for span in spans
+        ]
+        baseline = sum(movement) + 12
+        has_reference = any(span.reference_minutes is not None for span in spans)
+        if has_reference:
+            # A reference occupies its own segment; add the estimated time for the other segments.
+            reference_floor = sum(
+                max(span.reference_minutes or 0, estimate)
+                for span, estimate in zip(spans, movement, strict=True)
+            )
+            if not all(span.reference_minutes is not None for span in spans):
+                reference_floor += 12
+        else:
+            reference_floor = 0
+        minutes = ceil(max(baseline, reference_floor) / 5) * 5
+        missing = any(span.ascent_meters is None and span.reference_minutes is None for span in spans)
+        if missing:
+            basis = "partial_elevation" if known or has_reference else "distance_only"
+        elif has_reference and (ascent is None or reference_floor > ceil(baseline / 5) * 5):
+            basis = "public_reference"
+        else:
+            basis = "elevation"
         return Day(
             start, end, self.route.nodes[start].name, self.route.nodes[end].name,
-            distance, ascent, minutes, night, rough, using_reference,
+            distance, ascent, minutes, night, rough, basis == "public_reference", basis,
         )
 
     def within_limit(self, day: Day) -> bool:

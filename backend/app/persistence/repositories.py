@@ -31,10 +31,11 @@ class RouteRepository:
         row = self.session.get(RouteRow, route_id)
         return route_data(row) if row else None
 
-    def list(
-        self, region: str | None = None, *, include_catalog: bool = True, include_geometry: bool = True,
-        endpoints: tuple[str, str] | None = None,
-    ) -> list[Route]:
+    def get_many(self, ids: list[str]) -> list[Route]:
+        query = select(RouteRow).where(RouteRow.id.in_(ids))
+        return [route_data(row) for row in self.session.scalars(query)]
+
+    def _catalog_query(self, region, endpoints):
         query = select(RouteRow).order_by(RouteRow.id)
         if region is not None:
             query = query.where(RouteRow.region == region)
@@ -45,19 +46,34 @@ class RouteRepository:
             query = query.where(or_(start.is_(None), featured.is_(True)))
         else:
             query = query.where(start == endpoints[0], end == endpoints[1])
-        if not include_catalog:
+        return query
+
+    def summaries(self, region: str | None = None) -> list[dict]:
+        query = self._catalog_query(region, None).with_only_columns(RouteRow.id, RouteRow.region, RouteRow.details)
+        return [{**details, "id": route_id, "region": name} for route_id, name, details in self.session.execute(query)]
+
+    def list(
+        self, region: str | None = None, *, include_catalog: bool = True, include_geometry: bool = True,
+        endpoints: tuple[str, str] | None = None, catalog_only: bool = False,
+    ) -> list[Route]:
+        query = self._catalog_query(region, endpoints)
+        if catalog_only:
+            query = query.where(RouteRow.details["is_catalog_segment"].as_boolean().is_(True))
+        elif not include_catalog:
             query = query.where(RouteRow.details["is_catalog_segment"].as_boolean().is_not(True))
         return [route_data(row, include_geometry=include_geometry) for row in self.session.scalars(query)]
 
-    def region_summaries(self) -> list[tuple[str, bool, bool]]:
+    def region_summaries(self) -> list[tuple[str, bool, bool, bool]]:
         source = RouteRow.details["source_kind"].as_string()
         start = RouteRow.details["endpoint_pair"]["start_id"].as_string()
         demo_only = func.min(case((source == "demo", 1), else_=0))
         has_pairs = func.max(case((start.is_not(None), 1), else_=0))
-        query = select(RouteRow.region, demo_only, has_pairs).group_by(RouteRow.region).order_by(
+        catalog = RouteRow.details["is_catalog_segment"].as_boolean()
+        has_catalog = func.max(case((catalog.is_(True), 1), else_=0))
+        query = select(RouteRow.region, demo_only, has_pairs, has_catalog).group_by(RouteRow.region).order_by(
             demo_only.desc(), RouteRow.region
         )
-        return [(region, bool(demo), bool(pairs)) for region, demo, pairs in self.session.execute(query)]
+        return [(region, bool(demo), bool(pairs), bool(catalog)) for region, demo, pairs, catalog in self.session.execute(query)]
 
     def endpoint_pairs(self, region: str) -> list[EndpointPair]:
         field = RouteRow.details["endpoint_pair"]
