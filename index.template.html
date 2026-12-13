@@ -13,7 +13,7 @@
   <main class="wrap content">
     <section class="screen" id="settings-screen" aria-labelledby="intro-heading">
       <div class="intro">
-        <p class="kicker">课程项目 · 本地演示</p>
+        <p class="kicker">课程项目 · 徒步规划</p>
         <h1 id="intro-heading" tabindex="-1">用你的出行条件筛选徒步路线</h1>
         <p>挑一条适合的路线，查看每天走多远、在哪过夜，以及出发前该带什么。</p>
       </div>
@@ -21,7 +21,7 @@
         <h2 id="settings-heading">出行条件</h2>
         <form id="preferences">
           <fieldset><legend>徒步方式</legend><div class="toggle"><label><input type="radio" name="mode" value="light" checked><span>轻装住宿</span></label><label><input type="radio" name="mode" value="heavy"><span>重装露营</span></label></div></fieldset>
-          <label>候选区域<select name="region" required disabled aria-describedby="region-note"><option value="">等待应用启动…</option></select></label>
+          <div class="place"><label for="region-id">候选区域</label><select id="region-id" name="region" required disabled aria-describedby="region-note"><option value="">等待应用启动…</option></select></div>
           <p id="region-note" class="field-error" role="status"></p>
           <button type="button" id="retry-regions" hidden>重新加载地区</button>
           <p id="startup-help" hidden>
@@ -34,8 +34,8 @@
           <fieldset id="endpoint-options" hidden>
             <legend>起点和终点</legend>
             <div class="form-row">
-              <div><label for="start-id">起点</label><select id="start-id" name="start_id" disabled aria-describedby="endpoint-note"></select></div>
-              <div><label for="end-id">终点</label><select id="end-id" name="end_id" disabled aria-describedby="endpoint-note"></select></div>
+              <div class="place"><label for="start-id">起点</label><select id="start-id" name="start_id" disabled aria-describedby="endpoint-note"></select></div>
+              <div class="place"><label for="end-id">终点</label><select id="end-id" name="end_id" disabled aria-describedby="endpoint-note"></select></div>
             </div>
             <p id="endpoint-note" class="hint" role="status"></p>
             <button type="button" id="retry-endpoints" hidden>重新加载起终点</button>
@@ -61,13 +61,14 @@
       <div class="screen-nav"><button type="button" class="nav-button" data-back>← 返回</button></div>
       <div class="panel">
         <h1 class="screen-title" id="saved-heading" tabindex="-1">我的行程</h1>
+        <p class="subtext">保存在服务器上，重新打开仍可查看。演示版共用行程列表，其他访客也能查看和标记完成。</p>
         <div id="history"></div>
       </div>
     </section>
     <p class="demo-note">路线保留公开资料与地图路网来源，天气预报需要联网。地图路网 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>。</p>
   </main>
   <div id="print-sheet" aria-hidden="true"></div>
-  <script defer src="vendor/leaflet/leaflet.js"></script>
+  <script src="vendor/leaflet/leaflet.js"></script>
   <script>
     const regionOption = document.querySelector('[name="region"] option');
     const startupNote = document.getElementById('region-note');

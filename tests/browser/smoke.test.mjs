@@ -70,21 +70,32 @@ test('region startup recovers and route categories request maps in batches', { t
     assert.equal(await cards.count(), 12);
     await page.getByRole('button', { name: '在地图上比较本页' }).click();
     await page.locator('#candidate-map .leaflet-overlay-pane path').first().waitFor();
+    await page.waitForFunction(() => document.querySelector('#candidate-map img.leaflet-image-layer')?.naturalWidth > 1000);
     assert.equal(maps.length, 1);
     assert.match(maps[0], /\/api\/routes\/maps\?/);
+    await page.getByRole('button', { name: '收起对比地图' }).click();
+    assert.equal(await page.locator('#candidate-map-view').isVisible(), false);
+    await page.getByRole('button', { name: '在地图上比较本页' }).click();
+    await page.locator('#candidate-map .leaflet-overlay-pane path').first().waitFor();
     await page.getByRole('button', { name: '下一页' }).click();
     await page.getByText('第 2 / 8 页', { exact: false }).waitFor();
     await page.getByRole('button', { name: '返回规划路线' }).click();
     await page.getByRole('button', { name: '浏览步道路段' }).waitFor();
 
     await page.getByRole('button', { name: '修改出行条件', exact: false }).click();
-    await region.selectOption('十堰武当山');
+    await page.getByPlaceholder('搜索候选区域').fill('武当');
+    await page.locator('#region-id-matches button').click();
+    assert.equal(await region.inputValue(), '十堰武当山');
     const start = page.getByLabel('起点', { exact: true });
     const end = page.getByLabel('终点', { exact: true });
     await page.locator('input[name="days"]').fill('3');
-    await start.selectOption('nanyan-trail');
+    await page.getByPlaceholder('搜索起点').fill('南岩登山');
+    await page.getByPlaceholder('搜索起点').press('Enter');
+    assert.equal(await start.inputValue(), 'nanyan-trail');
     assert.equal(await page.locator('input[name="days"]').inputValue(), '1');
-    await end.selectOption('golden-gate');
+    await page.getByPlaceholder('搜索终点').fill('金顶');
+    await page.locator('#end-id-matches button').first().click();
+    assert.equal(await end.inputValue(), 'golden-gate');
     await page.getByRole('button', { name: '推荐路线' }).click();
     await page.locator('#candidate-map .leaflet-overlay-pane path').first().waitFor();
     assert.equal(await page.locator('#candidate-map .leaflet-overlay-pane path').count(), 2);
@@ -103,6 +114,7 @@ test('region startup recovers and route categories request maps in batches', { t
     await page.getByRole('button', { name: '保存行程', exact: true }).click();
     await page.getByRole('button', { name: '已保存', exact: true }).waitFor();
     await page.getByRole('button', { name: '路线地图', exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('#route-map img.leaflet-image-layer')?.naturalWidth > 1000);
     await page.getByRole('button', { name: '避开路段', exact: true }).click();
     const routeLine = page.locator('#route-map path.leaflet-interactive').first();
     await routeLine.evaluate((line) => {
@@ -149,6 +161,29 @@ test('region startup recovers and route categories request maps in batches', { t
     await page.getByRole('button', { name: '装备清单', exact: true }).first().click();
     await page.getByText('帐篷、睡袋和睡垫', { exact: false }).waitFor();
     await page.getByText(/露营.*橙一营地/).waitFor();
+
+    await page.getByRole('button', { name: '保存行程', exact: true }).click();
+    await page.evaluate(() => { window.print = () => { document.body.dataset.printed = 'yes'; }; });
+    await page.locator('[data-action="print"]').click();
+    await page.waitForSelector('body[data-printed="yes"]');
+    const sheet = page.locator('#print-sheet');
+    assert.deepEqual(await sheet.locator('h2').allTextContents(), ['逐日行程', '路线地图', '装备清单', '天气与风险']);
+    assert.equal(await sheet.locator('img').evaluate(el => el.naturalWidth), 1600);
+    assert.match(await sheet.textContent(), /天气查询失败/);
+    await page.goto(address);
+    await page.getByRole('button', { name: '我的行程' }).click();
+    await page.locator('.saved-row').first().waitFor();
+    assert.equal(await page.locator('.saved-row').count(), 2);
+    await page.locator('.saved-row strong').first().evaluate(el => { el.textContent = '超长行程名称'.repeat(22); });
+    for (const width of [360, 1000]) {
+      await page.setViewportSize({ width, height: 840 });
+      const layout = await page.locator('.saved-row').evaluateAll(rows => rows.map(row => {
+        const [view, finish] = Array.from(row.querySelectorAll('button'), b => b.getBoundingClientRect());
+        return [view.x, finish.x, view.y === finish.y, row.scrollWidth <= row.clientWidth];
+      }));
+      assert.deepEqual(layout[0], layout[1]);
+      assert.deepEqual(layout[0].slice(2), [true, true]);
+    }
 
     await page.goto(address + '/review');
     await page.getByLabel('审核口令').fill('wrong');

@@ -1,7 +1,7 @@
 import { estimateLabel, paginateCandidates } from './candidates.mjs';
 import { capacity, equipment, isCalendarDate, modeLabel } from './equipment.mjs';
 import { getSaved, listSaved, loadEndpointPairs, loadRegions, previewPlan, recommendRoutes, savePlan, updateSaved } from './api.mjs';
-import { closeRouteMap, openComparisonMap, openRouteMap, routeMapMarkup } from './route-map.mjs';
+import { closeRouteMap, openComparisonMap, openRouteMap, printMap, routeMapMarkup } from './route-map.mjs';
 import { loadForecast, planDates, sunProtection } from './forecast.mjs';
 
 const $ = (selector) => document.querySelector(selector);
@@ -44,8 +44,10 @@ async function refreshForecast(plan) {
   const request = { key: forecastKey(plan), rows: [], status: '正在查询区域参考点的天气预报…' };
   forecastRequest = request;
   try {
-    request.rows = await loadForecast(plan.route.weatherPoint, planDates(plan.preferences), localDate(new Date()));
-    request.status = request.rows.some(Boolean) ? '区域参考点预报，沿途天气可能不同。' : '所选日期暂无预报。服务最多提供未来 16 天的资料。';
+    request.pending = loadForecast(plan.route.weatherPoint, planDates(plan.preferences));
+    Object.assign(request, await request.pending);
+    request.loadedAt = Date.now();
+    request.status = request.rows.some(Boolean) ? '区域参考点的模型预报，山上天气可能不同。' : '所选日期暂无预报，当前天气仅供参考。预报范围含今天最多 16 天。';
   } catch {
     request.status = '天气查询失败。请检查网络后重试。';
   }
@@ -102,7 +104,7 @@ async function renderCandidates(data, signal) {
       <label>搜索路线<input type="search" id="candidate-search" placeholder="路线名或 OSM 编号"></label>
     </div>
     <p id="candidate-count" class="subtext" role="status"></p>
-    <p id="candidate-map-actions"><button type="button" data-candidates="map">在地图上比较本页</button></p>
+    <p id="candidate-map-actions"><button type="button" data-candidates="map" aria-controls="candidate-map-view" aria-expanded="false">在地图上比较本页</button></p>
     <section id="candidate-map-view" hidden>
       <p class="subtext" id="candidate-map-note" role="status"></p>
       <div class="route-map" id="candidate-map" role="region" aria-label="候选路线地图" hidden></div>
@@ -110,17 +112,24 @@ async function renderCandidates(data, signal) {
     <div class="cards" id="candidate-cards"></div>
     <div id="candidate-pages" class="actions" aria-label="候选路线分页"></div>`;
   renderCandidatePage();
-  if (pair) showCandidateMap();
+  if (pair && displayedCandidates.length) showCandidateMap(true);
 }
 
-function showCandidateMap() {
-  $('#candidate-map-view').hidden = false;
-  void openComparisonMap(displayedCandidates, (index) => viewCandidate(index, 'map'));
+function showCandidateMap(expanded) {
+  closeRouteMap();
+  const panel = $('#candidate-map-view');
+  const button = $('[data-candidates="map"]');
+  panel.hidden = !expanded;
+  button.textContent = expanded ? '收起对比地图' : '在地图上比较本页';
+  button.setAttribute('aria-expanded', String(expanded));
+  if (expanded) {
+    void openComparisonMap(displayedCandidates, (index) => viewCandidate(index, 'map'));
+    panel.scrollIntoView({ block: 'nearest' });
+  }
 }
 
 function renderCandidatePage() {
-  closeRouteMap();
-  $('#candidate-map-view').hidden = true;
+  showCandidateMap(false);
   const selection = paginateCandidates(suggestions, $('#candidate-search').value, candidatePage);
   const { totalPages, count } = selection;
   candidatePage = selection.index;
@@ -139,6 +148,82 @@ function renderCandidatePage() {
 function updateLimitMax() {
   form.elements.limit.max = form.elements.unit.value === 'hours' ? '24' : '100';
 }
+
+// Keep the native select as the only submitted value. Typing alone must not
+// silently change a region or invalidate an already selected destination.
+function addPlaceSearch(place) {
+  const select = place.querySelector('select');
+  const label = place.querySelector('label').textContent;
+  const search = document.createElement('input');
+  search.type = 'search';
+  search.autocomplete = 'off';
+  search.placeholder = '搜索' + label;
+  search.setAttribute('aria-label', search.placeholder);
+  const results = document.createElement('div');
+  results.id = select.id + '-matches';
+  results.className = 'matches';
+  search.setAttribute('aria-controls', results.id);
+  const slot = document.createElement('div');
+  slot.className = 'search-slot';
+  slot.append(search, results);
+  place.insertBefore(slot, select);
+
+  function clear() {
+    search.value = '';
+    search.disabled = select.disabled;
+    results.replaceChildren();
+    results.hidden = true;
+    search.setCustomValidity('');
+  }
+  function filter() {
+    const query = search.value.trim().toLowerCase();
+    if (!query) return clear();
+    results.replaceChildren();
+    results.hidden = false;
+    for (const option of select.options) {
+      if (!option.value || !option.text.toLowerCase().includes(query)) continue;
+      const match = document.createElement('button');
+      match.type = 'button';
+      match.textContent = option.text;
+      match.onclick = () => {
+        select.value = option.value;
+        clear();
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        select.focus({ preventScroll: true });
+      };
+      results.append(match);
+    }
+    if (!results.childElementCount) results.textContent = '未找到匹配项，请更换关键词';
+    search.setCustomValidity('请点选搜索结果，或清空搜索词。');
+  }
+  search.addEventListener('input', filter);
+  select.addEventListener('focus', clear);
+  search.addEventListener('focus', () => { if (search.value) filter(); });
+  slot.addEventListener('focusout', (event) => {
+    if (!slot.contains(event.relatedTarget)) results.hidden = true;
+  });
+  results.addEventListener('mousedown', (event) => { if (event.target.closest('button')) event.preventDefault(); });
+  slot.addEventListener('keydown', (event) => {
+    if (event.isComposing) return;
+    if (event.key === 'Escape') { clear(); search.focus(); }
+    if (event.key === 'Enter' && event.target === search) {
+      event.preventDefault();
+      if (results.childElementCount === 1) results.firstElementChild.click();
+      else results.firstElementChild?.focus();
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const down = event.key === 'ArrowDown';
+      if (event.target === search) (down ? results.firstElementChild : results.lastElementChild)?.focus();
+      else ((down ? event.target.nextElementSibling : event.target.previousElementSibling) ?? search).focus();
+    }
+  });
+  select.addEventListener('change', clear);
+  new MutationObserver(clear).observe(select, { attributes: true, attributeFilter: ['disabled'], childList: true });
+  clear();
+}
+
+document.querySelectorAll('.place').forEach(addPlaceSearch);
 
 function fillOptions(select, choices, selected) {
   select.replaceChildren(...choices.map(([id, name]) => new Option(name, id)));
@@ -250,7 +335,10 @@ function showPage(destination) {
   if (page.screen === 'candidates') void renderCandidates(page.fields, screenRequest.signal);
   if (page.screen === 'trip') {
     $('#trip-back').textContent = page.fromArchive ? '← 返回我的行程' : '← 返回候选路线';
-    if (page.plan.route.weatherPoint && forecastRequest?.key !== forecastKey(page.plan)) void refreshForecast(page.plan);
+    if (page.plan.route.weatherPoint && (forecastRequest?.key !== forecastKey(page.plan)
+      || !forecastRequest.loadedAt || Date.now() - forecastRequest.loadedAt > 900000)) {
+      void refreshForecast(page.plan);
+    }
     renderPlan();
   }
   if (page.screen === 'saved') void refreshArchive(screenRequest.signal);
@@ -271,7 +359,8 @@ function navigate(destination) {
 function updatePlan(plan, changes = {}) {
   page = { ...page, plan, ...changes };
   window.history.replaceState({ hikingApiPage: page }, '');
-  if (plan.route.weatherPoint && forecastRequest?.key !== forecastKey(plan)) void refreshForecast(plan);
+  if (plan.route.weatherPoint && (forecastRequest?.key !== forecastKey(plan)
+    || Date.now() - forecastRequest.loadedAt > 900000)) void refreshForecast(plan);
   renderPlan();
   if (page.view === 'map') openTripMap();
 }
@@ -311,18 +400,43 @@ function weatherSignal(plan) {
   return `<p class="callout">天气预报提示 ${riskyDays.join('、')}有需要留意的天气，详见「天气与风险」。</p>`;
 }
 
+function measure(value, unit) {
+  return Number.isFinite(value) ? value + unit : '暂无';
+}
+
+function currentWeather(now, region) {
+  if (!now) return '';
+  const metrics = [
+    ['体感', measure(now.feels, '°C')], ['相对湿度', measure(now.humidity, '%')],
+    ['风向与风速', (now.direction ? now.direction + '风 ' : '') + measure(now.wind, ' km/h')],
+    ['地面气压', measure(now.pressure, ' hPa')],
+    [now.interval ? `近 ${now.interval} 分钟降水` : '降水量', measure(now.rainfall, ' mm')],
+  ];
+  return `<section class="weather-now"><h3>${esc(region)} · 当前天气</h3>
+    <div class="weather-reading"><strong>${now.temperature}°C</strong> ${esc(now.condition)}</div>
+    <div class="hint">模型估算 · 当地时间 ${esc(now.time)}</div>
+    <dl>${metrics.map(([key, value]) => `<div><dt>${esc(key)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl></section>`;
+}
+
+function dailyMetrics(day) {
+  return `降水概率最高 ${measure(day.probability, '%')} · 降水量 ${measure(day.precipitation, ' mm')} · 最大阵风 ${measure(day.gust, ' km/h')}`;
+}
+
 function weatherContent(plan) {
-  const { rows, status } = weatherFor(plan);
+  const { rows, status, now } = weatherFor(plan);
   const isLive = Boolean(plan.route.weatherPoint);
   const temperature = (value) => Number.isFinite(value) ? `${value}°C` : '待确认';
   return `<h2>天气与风险</h2>
     <p class="subtext" role="status">${esc(status ?? '暂无天气资料。')}${isLive ? ' 数据来源 <a href="https://open-meteo.com/en/license" target="_blank" rel="noopener noreferrer">Open-Meteo · CC BY 4.0</a>。' : ''}</p>
     ${isLive ? '<button type="button" id="refresh-weather" data-action="refresh-weather">更新预报</button>' : ''}
+    ${currentWeather(now, plan.preferences.region)}
+    <h3 class="daily-heading">行程逐日预报</h3>
     <ul class="weather-days">${planDates(plan.preferences).map((date, index) => {
       const day = rows[index];
       const uv = Number.isFinite(day?.uv) ? day.uv : '暂无数据';
       return `<li><h3>第 ${index + 1} 天 · ${date}</h3>
-        ${day ? `<p>${esc(day.condition ?? '天气现象待确认')} · 最低 ${temperature(day.low)} · 最高 ${temperature(day.high)}</p>` : '<p>这一天暂无天气资料。</p>'}
+        ${day ? `<p>${esc(day.condition ?? '天气现象待确认')} · 最低 ${temperature(day.low)} · 最高 ${temperature(day.high)}</p>
+          <p>${dailyMetrics(day)}</p><p>日出 ${day.sunrise ?? '暂无'} · 日落 ${day.sunset ?? '暂无'}</p>` : '<p>这一天暂无天气资料。</p>'}
         <p><strong>最高紫外线指数 ${uv}</strong> · ${sunProtection(day?.uv)}</p>
         ${day?.concern ? `<p class="callout">${esc(day.concern)}</p>` : ''}</li>`;
     }).join('')}</ul>
@@ -376,7 +490,7 @@ function renderPlan() {
       <button type="button" id="view-weather" data-action="view" data-view="weather" aria-pressed="${view === 'weather'}">天气与风险</button>
     </div>
     <div id="trip-view">${tripContent(plan, view)}</div>
-    <div class="actions"><button class="primary" type="button" id="save-trip" data-action="save" ${saved ? 'disabled' : ''}>${saved ? '已保存' : '保存行程'}</button><button type="button" data-action="print" ${saved ? '' : 'disabled'}>打印／另存为 PDF</button></div><p class="hint" id="action-note" role="status">${saved ? '行程已保存到本地数据库。' : '保存后可导出一页摘要。'}</p>`;
+    <div class="actions"><button class="primary" type="button" id="save-trip" data-action="save" ${saved ? 'disabled' : ''}>${saved ? '已保存' : '保存行程'}</button><button type="button" data-action="print" ${saved ? '' : 'disabled'}>打印／另存为 PDF</button></div><p class="hint" id="action-note" role="status">${saved ? '已保存，可在「我的行程」中查看。' : '保存后可打印完整行程。此演示站的行程向所有访客开放。'}</p>`;
 }
 
 async function refreshArchive(signal) {
@@ -394,19 +508,57 @@ async function refreshArchive(signal) {
 
 function renderArchive() {
   archive.innerHTML = savedEntries.length ? savedEntries.map((entry) =>
-    `<div class="saved-row"><strong>${esc(entry.plan.route.name)} · ${entry.plan.preferences.days} 天 · ${esc(entry.plan.preferences.date)}</strong>
+    `<div class="saved-row"><div><strong>${esc(entry.plan.route.name)}</strong><div class="hint">${esc(entry.plan.preferences.date)} 出发 · ${entry.plan.preferences.days} 天 · ${modeLabel(entry.plan.preferences.mode)}</div></div>
       <div class="actions"><button type="button" data-action="open" data-id="${esc(entry.id)}">查看</button><button type="button" data-action="complete" data-id="${esc(entry.id)}" ${entry.completed ? 'disabled' : ''}>${entry.completed ? '已完成' : '标记完成'}</button></div>
     </div>`).join('') : '<p class="subtext">保存路线后，行程会显示在这里。</p>';
   archive.insertAdjacentHTML('beforeend', '<p class="hint" id="archive-note" role="status"></p>');
 }
 
-function printSummary(plan) {
-  const [min, max] = capacity(plan.preferences.mode, plan.preferences.days);
-  const { rows } = weatherFor(plan);
+async function preparePrint(plan, savedId) {
+  if (plan.route.weatherPoint && Date.now() - weatherFor(plan).loadedAt > 900000) void refreshForecast(plan);
+  const [map] = await Promise.all([
+    printMap(plan, savedId, screenRequest.signal),
+    weatherFor(plan).pending?.catch(() => {}),
+  ]);
+  const { preferences, route, trail } = plan;
+  const [min, max] = capacity(preferences.mode, preferences.days);
+  const { rows, now, status } = weatherFor(plan);
   const gear = equipment(plan, rows);
-  const backups = plan.trail.flatMap((day, index) => day.alternatives?.map((option) => `第 ${index + 1} 天 ${option.status}可查看${option.name}`) ?? []);
-  $('#print-sheet').innerHTML = `<p>课程演示 · ${plan.route.source ? `<a href="${esc(plan.route.source)}">路线资料</a>` : '模拟路线资料'}</p><h1>${esc(plan.route.name)}行程摘要</h1><p>${esc(plan.preferences.date)} 出发 · ${modeLabel(plan.preferences.mode)} ${plan.preferences.days} 天 · ${plan.km} 公里</p><table><thead><tr><th>日期</th><th>起点与终点</th><th>行程</th><th>过夜位置</th></tr></thead><tbody>${plan.trail.map((day, index) => `<tr><td>第 ${index + 1} 天</td><td>${esc(day.start)} → ${esc(day.end)}</td><td>${brief(day)}</td><td>${day.night ? esc(day.night) : '—'}</td></tr>`).join('')}</tbody></table><h2>出行准备</h2><p>建议背包容量 ${min}–${max} 升</p><p>必需品：${gear.required.map(([item, amount]) => esc(`${item}（${amount}）`)).join('、')}</p>${backups.length ? `<p>营地备选：${esc(backups.slice(0, 3).join('；'))}。完整方案见程序。</p>` : ''}<p>生成日期 ${localDate(new Date())} · 完整行程、天气与风险见程序。${plan.route.weatherPoint && rows.some(Boolean) ? ' 装备参考 <a href="https://open-meteo.com/en/license">Open-Meteo · CC BY 4.0</a>。' : ''}</p>`;
-  window.print();
+  const dates = planDates(preferences);
+  const gearList = (list) => list.map(([item, amount]) => esc(item + '（' + amount + '）')).join('、') || '无';
+  const backups = trail.flatMap((day, index) => day.alternatives?.map((option) =>
+    `第 ${index + 1} 天${esc(option.status)}时可选${esc(option.name)}`) ?? []);
+  const sheet = document.createElement('article');
+  sheet.innerHTML = `
+    <header><h1>${esc(route.name)}</h1>
+    <p>${esc(preferences.region)}　·　${dates[0]} 出发　·　${modeLabel(preferences.mode)} ${preferences.days} 天　·　${plan.km} 公里　·　${ascentLabel(plan.ascent)}</p></header>
+    <h2>逐日行程</h2><table><thead><tr><th>行程日期</th><th>起点与终点</th><th>里程 / 爬升 / 用时</th><th>过夜地点</th></tr></thead>
+    <tbody>${trail.map((day, i) => `<tr><td>第 ${i+1} 天<br>${dates[i].slice(5)}</td>
+      <td>${esc(day.start)} → ${esc(day.end)}</td>
+      <td>${day.km} 公里 / ${day.ascent ?? '待核实'}${day.ascent === null ? '' : ' 米'}<br>约 ${minutes(day.minutes)} · ${estimateLabel([day])}</td>
+      <td>${day.night ? esc(day.night) : '结束行程'}</td></tr>`).join('')}</tbody></table>
+    ${backups.length ? `<p>营地备选　${backups.join('；')}</p>` : ''}
+    <figure><h2>路线地图</h2>${map}</figure>
+    <h2>装备清单</h2>
+    <p><strong>建议背包容量　${min}–${max} 升</strong></p>
+    <p><strong>必需品　</strong>${gearList(gear.required)}</p>
+    <p><strong>非必需品　</strong>${gearList(gear.optional)}</p>
+    <h2>天气与风险</h2>
+    ${now ? `<p>当前天气（当地 ${esc(now.time)} · 模型估算）　${esc(now.condition)} ${now.temperature}°C · 体感 ${measure(now.feels, '°C')} · 湿度 ${measure(now.humidity, '%')} · 风速 ${measure(now.wind, ' km/h')}</p>` : ''}
+    ${dates.map((date, i) => {
+      const day = rows[i];
+      return `<p><strong>${date.slice(5)}　</strong>${day ?
+        `${esc(day.condition)} · ${measure(day.low,'°C')} 至 ${measure(day.high,'°C')} · ${dailyMetrics(day)}<br>最高紫外线指数 ${day.uv ?? '暂无'} · ${sunProtection(day.uv)} ${esc(day.concern)}` : '无该日预报，请临行前核实天气并补充装备。'}</p>`;
+    }).join('')}
+    ${(plan.roadNotices ?? []).map(n => `<p>已核实路况　${esc(n.summary)}（${esc(n.valid_from)} 至 ${esc(n.valid_through)}）</p>`).join('')}
+    <p>${esc(status)} 沙尘暴、雷暴及泥石流等风险需另查官方预警。</p>
+    <footer>生成于 ${localDate(new Date())}　·　地图仅供行程参考　·　天气 <a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0)</footer>`;
+  await sheet.querySelector('img')?.decode();
+  return () => {
+    $('#print-sheet').replaceChildren(sheet);
+    $('#action-note').textContent = '已整理四个模块，请在打印窗口选择“另存为 PDF”。';
+    window.print();
+  };
 }
 
 dateInput.min = localDate(new Date());
@@ -467,7 +619,7 @@ function changeCandidateFilter(event) {
 }
 
 output.addEventListener('input', changeCandidateFilter);
-output.addEventListener('change', changeCandidateFilter);
+
 output.addEventListener('click', (event) => {
   const button = event.target.closest('button');
   if (!button) return;
@@ -483,7 +635,8 @@ output.addEventListener('click', (event) => {
     history.replaceState({ hikingApiPage: page }, '');
     void renderCandidates(page.fields, screenRequest.signal);
   } else if (button.dataset.candidates === 'map') {
-    showCandidateMap();
+    showCandidateMap($('#candidate-map-view').hidden);
+    button.scrollIntoView({ block: 'nearest' });
   } else if (button.dataset.candidates) {
     candidatePage += button.dataset.candidates === 'next' ? 1 : -1;
     renderCandidatePage();
@@ -540,12 +693,14 @@ trip.addEventListener('click', (event) => {
       const saved = await savePlan(page.plan, page.campChanges, page.saved);
       return () => {
         updatePlan(saved.plan, { saved, campChanges: [] });
-        $('#action-note').textContent = '已写入本地数据库，可以导出摘要。';
+        $('#action-note').textContent = '已保存到服务器，可在「我的行程」中查看或导出 PDF。';
         $('button[data-action="print"]').focus({ preventScroll: true });
       };
     });
   }
-  if (action === 'print' && page.saved && !page.campChanges.length) printSummary(page.plan);
+  if (action === 'print' && page.saved && !page.campChanges.length) {
+    void performAction(button, '#action-note', () => preparePrint(page.plan, page.saved.id));
+  }
 });
 
 archive.addEventListener('click', (event) => {

@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import { dayView, getRouteMaps, planView, recommendRoutes } from '../api.mjs';
 import { estimateLabel, paginateCandidates } from '../candidates.mjs';
+import { loadForecast } from '../forecast.mjs';
 import { equipment, isCalendarDate } from '../equipment.mjs';
 
 const day = {
@@ -100,4 +101,25 @@ test('normal recommendations omit catalogue mode and multiple maps use one reque
   assert.deepEqual(paths, [
     '/api/recommendations', '/api/recommendations?catalog_only=true', '/api/routes/maps?ids=a&ids=b',
   ]);
+});
+
+test('current weather is separate from the plan, preserving zero, missing and out-of-window dates', async t => {
+  t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(url.searchParams.get('timezone'), 'Asia/Shanghai');
+    assert.match(url.searchParams.get('current'), /relative_humidity_2m/);
+    return Response.json({
+      current: { time: '2026-11-05T12:15', temperature_2m: 0, wind_direction_10m: 360, weather_code: 0 },
+      daily: { time: ['2026-11-05', '2026-11-06'], weather_code: [1, 95], uv_index_max: [8, 0],
+        precipitation_probability_max: [34, 92], sunrise: ['2026-11-05T06:18', '2026-11-06T06:19'] },
+    });
+  });
+  const { rows, now } = await loadForecast(route.weather_point, ['2026-11-06','2026-11-30']);
+  assert.equal(now.temperature, 0);
+  assert.equal(now.direction, '北');
+  assert.equal(now.humidity, null);
+  assert.equal(rows[0].probability, 92);
+  assert.equal(rows[0].uv, 0);
+  assert.equal(rows[0].sunrise, '06:19');
+  assert.match(rows[0].concern, /雷暴/);
+  assert.equal(rows[1], null);
 });

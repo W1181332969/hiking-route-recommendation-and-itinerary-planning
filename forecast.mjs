@@ -19,32 +19,50 @@ const conditions = {
 };
 const attentionCodes = [56, 57, 65, 66, 67, 75, 82, 86, 95, 96, 99];
 
-export async function loadForecast(point, dates, today) {
-  const forecastDates = planDates({ date: today, days: 16 });
-  if (!dates.some((date) => forecastDates.includes(date))) return [];
+const number = (value) => Number.isFinite(value) ? value : null;
+const time = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value) ? value.slice(11, 16) : null;
+
+export async function loadForecast(point, dates) {
   const url = new URL('https://api.open-meteo.com/v1/forecast');
   url.search = new URLSearchParams({
-    ...point,
-    daily: 'weather_code,temperature_2m_min,temperature_2m_max,uv_index_max,rain_sum',
+    latitude: point.latitude, longitude: point.longitude, timezone: point.timezone,
+    current: 'temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,precipitation,surface_pressure',
+    daily: 'weather_code,temperature_2m_min,temperature_2m_max,uv_index_max,rain_sum,precipitation_sum,precipitation_probability_max,wind_gusts_10m_max,sunrise,sunset',
     forecast_days: '16',
   });
   const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
   if (!response.ok) throw new Error('天气服务暂不可用');
-  const { daily } = await response.json();
-  if (!Array.isArray(daily?.time)) throw new Error('天气服务未返回逐日数据');
-  return dates.map((date) => {
-    const index = daily.time.indexOf(date);
-    if (index < 0) return null;
-    const code = daily.weather_code?.[index];
-    const low = daily.temperature_2m_min?.[index];
-    const high = daily.temperature_2m_max?.[index];
-    const uv = daily.uv_index_max?.[index];
-    const rainTotal = daily.rain_sum?.[index];
-    if (![code, low, high, uv, rainTotal].some(Number.isFinite)) return null;
+  const { daily, current } = await response.json();
+  const now = time(current?.time) && Number.isFinite(current.temperature_2m) ? {
+    time: current.time.slice(0, 16).replace('T', ' '),
+    condition: conditions[current.weather_code] ?? '天气现象待确认',
+    temperature: current.temperature_2m, feels: number(current.apparent_temperature),
+    humidity: number(current.relative_humidity_2m), pressure: number(current.surface_pressure),
+    wind: number(current.wind_speed_10m), rainfall: number(current.precipitation),
+    interval: current.interval > 0 ? current.interval / 60 : null,
+    direction: Number.isFinite(current.wind_direction_10m)
+      ? ['北','东北','东','东南','南','西南','西','西北'][Math.round(current.wind_direction_10m / 45) % 8] : null,
+  } : null;
+  if (!now && !Array.isArray(daily?.time)) throw new Error('天气服务未返回有效数据');
+  const rows = dates.map((date) => {
+    const i = Array.isArray(daily?.time) ? daily.time.indexOf(date) : -1;
+    if (i < 0) return null;
+    const get = (field) => number(daily[field]?.[i]);
+    const code = get('weather_code');
+    const low = get('temperature_2m_min');
+    const high = get('temperature_2m_max');
+    const uv = get('uv_index_max');
+    const rain = get('rain_sum');
+    const precipitation = get('precipitation_sum');
+    const probability = get('precipitation_probability_max');
+    const gust = get('wind_gusts_10m_max');
+    if (![code, low, high, uv, rain, precipitation, probability, gust].some(Number.isFinite)) return null;
     return {
-      condition: conditions[code] ?? '天气现象待确认',
-      low, high, uv, rain: Number.isFinite(rainTotal) ? rainTotal > 0 : null,
-      concern: attentionCodes.includes(code) ? '气象模型提示需留意的天气，请查出行地官方预警。' : '',
+      condition: conditions[code] ?? '天气现象待确认', low, high, uv,
+      rain: rain === null ? null : rain > 0, precipitation, probability, gust,
+      sunrise: time(daily.sunrise?.[i]), sunset: time(daily.sunset?.[i]),
+      concern: attentionCodes.includes(code) ? `模型提示${conditions[code]}，请核对出行地官方预警。` : '',
     };
   });
+  return { now, rows };
 }

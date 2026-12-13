@@ -28,6 +28,9 @@ def frontend_router(frontend: Path) -> APIRouter:
     for filename in ("leaflet.js", "leaflet.css"):
         path = frontend / "vendor" / "leaflet" / filename
         router.add_api_route(f"/vendor/leaflet/{filename}", _static_file(path), methods=["GET"])
+    for name in ("east", "jiangxia", "liangzi", "wudang"):
+        path = frontend / "maps" / f"{name}.webp"
+        router.add_api_route(f"/maps/{name}.webp", _static_file(path), methods=["GET"])
     return router
 
 
@@ -35,7 +38,7 @@ def _static_file(path: Path):
     def serve():
         return FileResponse(
             path,
-            media_type="text/css" if path.suffix == ".css" else "text/javascript",
+            media_type={".css": "text/css", ".webp": "image/webp", ".js": "text/javascript", ".mjs": "text/javascript"}[path.suffix],
             headers=REVALIDATE,
         )
 

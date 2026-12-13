@@ -28,13 +28,53 @@ export function closeRouteMap() {
   active = undefined;
 }
 
-function createMap(element, onTileError) {
+// Local Web Mercator images rendered from Geofabrik's Hubei OSM extract.
+// [filename, south-west, north-east]. No remote tiles are stored or printed.
+const regions = {
+  '武汉东湖': ['east', [30.48,114.315], [30.621,114.495]],
+  '十堰武当山': ['wudang', [32.38,110.975], [32.438,111.05]],
+  '武汉江夏三山': ['jiangxia', [30.29,114.22], [30.399,114.388]],
+  '武汉江夏梁子湖': ['liangzi', [30.25,114.367], [30.31,114.455]],
+};
+
+function createMap(element, plan, status) {
   const map = L.map(element, { scrollWheelZoom: false, maxZoom: 19, zoomAnimation: false, fadeAnimation: false });
   map.attributionControl.addAttribution(attribution);
   L.control.scale({ imperial: false }).addTo(map);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 })
-    .on('tileerror', onTileError).addTo(map);
+  const local = regions[plan.preferences.region];
+  const note = document.createElement('span');
+  status.append(note);
+  const online = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 });
+  if (local) {
+    const [name, sw, ne] = local;
+    const pane = map.createPane('regional');
+    pane.style.zIndex = '190';
+    pane.style.pointerEvents = 'none';
+    const base = L.imageOverlay('/maps/' + name + '.webp', [sw, ne], {
+      pane: 'regional', alt: plan.preferences.region + '简化底图',
+    }).addTo(map);
+    // Remain usable even when the tile provider stalls or only some tiles load.
+    base.on('error', () => { note.textContent = ' 区域底图加载失败，请检查网络。'; });
+    L.control.layers({}, { '在线详细底图': online }, { collapsed: false }).addTo(map);
+    online.on('tileerror', () => { note.textContent = ' 部分在线地图未加载，下层为区域简图。'; });
+    online.on('remove', () => { note.textContent = ' 正在查看区域简图。'; });
+    online.on('add', () => { note.textContent = ''; });
+  } else {
+    online.on('tileerror', () => { note.textContent = ' 在线底图暂不可用。'; });
+  }
+  online.addTo(map);
   return map;
+}
+
+function showRegionOnly(element, plan, status, state) {
+  const local = regions[plan.preferences.region];
+  if (!local && !plan.route.weatherPoint) return;
+  element.hidden = false;
+  status.textContent += ' 仅显示区域位置，不代表实际走法。';
+  const map = createMap(element, plan, status);
+  state.map = map;
+  if (local) map.fitBounds(local.slice(1), { animate: false });
+  else map.setView(coordinates(plan.route.weatherPoint), 12);
 }
 
 function marker(layer, point, label, text) {
@@ -108,14 +148,13 @@ export async function openRouteMap(plan, saved, onAdopt) {
       status.textContent = plan.route.sourceKind === 'demo'
         ? '算法演示路线没有真实坐标，请在逐日行程中查看节点。'
         : '这条路线目前只有公开里程和路线说明，尚无可显示的轨迹坐标。';
+      showRegionOnly(element, plan, status, state);
       return;
     }
 
     element.hidden = false;
     status.textContent = hasTrack ? '按天着色。点击标记可查看起点、过夜点和终点。' : '仅显示已核对的路线节点。';
-    const map = createMap(element, () => {
-      if (active === state) status.textContent = '地图底图暂不可用，仍可查看本地路线轨迹和节点。';
-    });
+    const map = createMap(element, plan, status);
     state.map = map;
     document.querySelector('#route-map-controls').hidden = !hasTrack;
     const legend = document.querySelector('#route-map-legend');
@@ -150,16 +189,19 @@ export async function openComparisonMap(candidates, onView) {
       .filter(({ data }) => data?.segments.some((segment) => segment.length >= 2));
     if (!available.length) {
       status.textContent = '本页候选暂无可用的轨迹坐标。';
+      if (candidates.length) showRegionOnly(element, candidates[0].plan, status, state);
       return;
     }
     const count = `${available.length} / ${candidates.length} 条有可显示的轨迹`;
     status.textContent = `${count}。点击地图上的路线可打开详情。`;
     element.hidden = false;
-    const map = createMap(element, () => {
-      if (active === state) status.textContent = `${count}。底图暂不可用，仍可查看轨迹。`;
-    });
+    const map = createMap(element, candidates[0].plan, status);
     state.map = map;
     const bounds = L.latLngBounds();
+    const legend = document.createElement('div');
+    legend.className = 'comparison-legend';
+    element.after(legend);
+    controller.signal.addEventListener('abort', () => legend.remove(), { once: true });
     available.forEach(({ plan, index, data }, order) => {
       const color = colors[order % colors.length];
       const segments = data.segments.filter((segment) => segment.length >= 2);
@@ -173,6 +215,16 @@ export async function openComparisonMap(candidates, onView) {
       button.addEventListener('click', () => onView(index));
       popup.append(text, button);
       line.bindTooltip(text.cloneNode(true)).bindPopup(popup);
+      const key = document.createElement('button');
+      key.type = 'button';
+      key.textContent = text.textContent;
+      key.style.borderLeft = '5px solid ' + color;
+      key.onclick = () => {
+        map.fitBounds(line.getBounds(), { padding: [32, 32], maxZoom: 16, animate: false });
+        line.bringToFront().openPopup();
+        element.scrollIntoView({ block: 'nearest' });
+      };
+      legend.append(key);
       bounds.extend(line.getBounds());
     });
     const first = available[0];
@@ -191,4 +243,103 @@ export async function openComparisonMap(candidates, onView) {
     element.hidden = true;
     status.textContent = `地图暂不可用。${error.message}`;
   }
+}
+
+// Draw the saved full route independently of the user's current tab, zoom and day.
+export async function printMap(plan, savedId, signal) {
+  const local = regions[plan.preferences.region];
+  const loadImage = async () => {
+    if (!local) return null;
+    const result = await fetch('/maps/' + local[0] + '.webp', { signal: AbortSignal.timeout(7000) });
+    if (!result.ok) return null;
+    return createImageBitmap(await result.blob());
+  };
+  const [data, image] = await Promise.all([
+    getRouteMap(plan.route.id, savedId, signal).catch(() => null),
+    loadImage().catch(() => null),
+  ]);
+  const project = (coords) => L.CRS.EPSG3857.latLngToPoint(L.latLng(coords), 16);
+  const points = data?.segments.flat().map((p) => project(coordinates(p))) ?? [];
+  const hasTrack = Boolean(data?.segments.some((s) => s.length > 1));
+  const extent = L.bounds(points);
+  for (const node of data?.nodes ?? []) if (node.point) extent.extend(project(coordinates(node.point)));
+  if (!extent.isValid() && image) {
+    extent.extend(project(local[1]));
+    extent.extend(project(local[2]));
+  }
+  if (!extent.isValid()) return '<p>暂无地图数据，请参照逐日行程中的地名。</p>';
+  const canvas = document.createElement('canvas');
+  const w = canvas.width = 1600;
+  const h = canvas.height = 460;
+  const ctx = canvas.getContext('2d');
+  const size = extent.getSize();
+  const scale = Math.min((w - 110) / Math.max(size.x, 1), (h - 92) / Math.max(size.y, 1), 5);
+  const center = extent.getCenter();
+  if (image) {
+    // Shift the print window within the local atlas when that still fits every stop.
+    const sw = project(local[1]);
+    const ne = project(local[2]);
+    const margin = 42 / scale;
+    function clampCenter(key, length, lower, upper) {
+      const half = length / (2 * scale);
+      if (upper - lower < 2 * half) return;
+      const target = Math.max(lower + half, Math.min(upper - half, center[key]));
+      center[key] = Math.max(extent.max[key] - half + margin, Math.min(extent.min[key] + half - margin, target));
+    }
+    clampCenter('x', w, sw.x, ne.x);
+    clampCenter('y', h, ne.y, sw.y);
+  }
+  const xy = (latlng) => {
+    const offset = project(latlng).subtract(center).multiplyBy(scale);
+    return [w / 2 + offset.x, h / 2 + offset.y];
+  };
+  ctx.fillStyle = '#f4f3e9';
+  ctx.fillRect(0, 0, w, h);
+  if (image) {
+    const [left, bottom] = xy(local[1]);
+    const [right, top] = xy(local[2]);
+    ctx.drawImage(image, left, top, right - left, bottom - top);
+    image.close();
+  }
+  ctx.lineJoin = ctx.lineCap = 'round';
+  const legend = [];
+  if (data) {
+    plan.trail.forEach((day, i) => {
+      const segments = data.segments.slice(day.from, day.to).filter((segment) => segment.length > 1);
+      if (!segments.length) return;
+      ctx.beginPath();
+      for (const segment of segments) {
+        ctx.moveTo(...xy(coordinates(segment[0])));
+        for (const p of segment.slice(1)) ctx.lineTo(...xy(coordinates(p)));
+      }
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 15;
+      ctx.stroke();
+      ctx.strokeStyle = colors[i];
+      ctx.lineWidth = 9;
+      ctx.stroke();
+      legend.push(`<b style="color:${colors[i]}">━ 第 ${i+1} 天</b>`);
+    });
+    ctx.font = 'bold 25px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const stops = [plan.trail[0].from, ...plan.trail.map(day => day.to)];
+    stops.forEach((index, i) => {
+      const node = data.nodes[index];
+      if (!node?.point) return;
+      const [x, y] = xy(coordinates(node.point));
+      ctx.beginPath();
+      ctx.arc(x, y, 23, 0, 2 * Math.PI);
+      ctx.fillStyle = '#185c47';
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#fff';
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.fillText(!i ? '起' : i === plan.trail.length ? '终' : String(i), x, y);
+    });
+  }
+  const caption = !data ? '轨迹读取失败，仅显示区域位置' : !hasTrack ? '无轨迹坐标，仅供区域定位'
+    : [image ? '' : '底图缺失', '上北', ...legend, plan.trail.length > 1 ? '数字为过夜顺序' : ''].filter(Boolean).join('　');
+  return `<img alt="全程路线地图" src="${canvas.toDataURL()}"><figcaption>${caption}　© OpenStreetMap contributors · ODbL</figcaption>`;
 }
