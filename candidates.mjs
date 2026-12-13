@@ -1,9 +1,9 @@
 const PAGE_SIZE = 12;
 
-export function paginateCandidates(suggestions, search, page) {
+export function paginateCandidates(suggestions, search, page, matchesRoad = () => true) {
   const keyword = search.trim().toLowerCase();
   const matching = suggestions.map((plan, index) => ({ plan, index }))
-    .filter(({ plan }) => plan.route.name.toLowerCase().includes(keyword));
+    .filter(({ plan }) => matchesRoad(plan) && plan.route.name.toLowerCase().includes(keyword));
   const totalPages = Math.max(1, Math.ceil(matching.length / PAGE_SIZE));
   const index = Math.min(Math.max(page, 0), totalPages - 1);
   const start = index * PAGE_SIZE;

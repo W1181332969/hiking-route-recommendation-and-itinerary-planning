@@ -30,6 +30,9 @@ function setAccount(value) {
   $('#account-name').hidden = !account;
   $('#account-name').textContent = account ? account.username + (account.role === 'admin' ? ' · 管理员' : '') : '';
   $('#review-link').hidden = account?.role !== 'admin';
+  $('[data-screen="saved"]').hidden = !account;
+  $('#login-gate').hidden = Boolean(account);
+  form.hidden = !account;
 }
 
 function setAccountMode(register) {
@@ -54,15 +57,22 @@ function clearAccount() {
   savedEntries = [];
   archive.replaceChildren();
   $('#print-sheet').replaceChildren();
-  if (page.saved || page.screen === 'saved') {
-    trip.replaceChildren();
-    const settings = { screen: 'settings', fields: Object.fromEntries(new FormData(form)) };
-    window.history.replaceState({ hikingApiPage: settings }, '');
-    showPage(settings);
-  }
+  $('#days-note').textContent = '';
+  suggestions = [];
+  displayedCandidates = [];
+  forecastRequest = undefined;
+  regions.clear();
+  pairsRequest?.abort();
+  availablePairs = [];
+  output.replaceChildren();
+  trip.replaceChildren();
+  const settings = { screen: 'settings' };
+  window.history.replaceState({ hikingApiPage: settings }, '');
+  showPage(settings);
 }
 
 $('#open-login').addEventListener('click', openLogin);
+$('#planner-login').addEventListener('click', openLogin);
 $('#account-switch').addEventListener('click', () => setAccountMode(!registering));
 $('#close-login').addEventListener('click', () => accountDialog.close());
 accountForm.addEventListener('submit', async (event) => {
@@ -76,6 +86,7 @@ accountForm.addEventListener('submit', async (event) => {
     accountDialog.close();
     $('#account-status').hidden = true;
     if (loginTarget === 'review' && account.role === 'admin') window.location.assign('/review');
+    else void initialize();
   } catch (error) {
     $('#account-error').textContent = error.message;
   } finally {
@@ -95,7 +106,6 @@ window.addEventListener('hiking-session-expired', () => {
   clearAccount();
   openLogin();
 });
-const accountReady = getAccount().then(setAccount).catch(() => setAccount(null));
 let forecastRequest;
 let screenRequest;
 let busyPage;
@@ -112,6 +122,22 @@ const localDate = (date) => {
 const ascentLabel = (value) => value === null ? '累计爬升待核实' : `累计爬升 ${value} 米`;
 const brief = (day) => `${day.km} 公里 · ${ascentLabel(day.ascent)} · 约 ${minutes(day.minutes)} · ${estimateLabel([day])}`;
 const sourceLabel = { demo: '模拟数据', published: '官方公开里程', osm: 'OSM 路网轨迹' };
+const roadLabels = { closure: '已核实封闭', construction: '施工', track_error: '轨迹偏差', other: '其他路况' };
+const noticeMarkup = (notices = []) => notices.map((notice) =>
+  `<p class="callout road-notice">${roadLabels[notice.kind]} · ${esc(notice.summary)}
+    <br>有效日期 ${esc(notice.valid_from)} 至 ${esc(notice.valid_through)}
+    ${notice.evidence_url ? ` · <a href="${esc(notice.evidence_url)}" target="_blank" rel="noopener noreferrer">核实来源</a>` : ''}</p>`).join('');
+function describeRegionDays() {
+  const region = regions.get(form.elements.region.value);
+  const max = region?.max_days?.[form.elements.mode.value] ?? 0;
+  const routeCount = region?.route_count ?? 0;
+  const catalogueCount = region?.catalog_count ?? 0;
+  const count = [routeCount && `收录 ${routeCount} 条规划路线`, catalogueCount && `${catalogueCount} 条步道路段`].filter(Boolean).join('，');
+  const coverage = max === 1 ? '当前徒步方式仅有 1 天资料。查询更长行程时会展示 1 天方案。'
+    : max > 1 ? `当前徒步方式收录 1 至 ${max} 天路线，具体结果还取决于每日上限和起终点。` : '';
+  $('#days-note').textContent = [count && count + '。', coverage].filter(Boolean).join('');
+}
+
 const forecastKey = (plan) => [plan.route.id, plan.preferences.date, plan.preferences.days].join('/');
 
 function weatherFor(plan) {
@@ -142,45 +168,60 @@ async function renderCandidates(data, signal) {
   $('#route-region').textContent = regionLabel(regions.get(data.region)) ?? data.region;
   suggestions = [];
   output.textContent = '正在查询路线…';
-  let diagnostics;
+  const endpoints = data.start_id && data.end_id ? { start: data.start_id, end: data.end_id } : undefined;
+  const prefs = {
+    mode: data.mode, region: data.region, date: data.date, days: page.catalogOnly ? 1 : Number(data.days),
+    novice: data.experience === 'novice', limit: Number(data.limit), unit: data.unit,
+  };
+  let results;
+  let fallback = '';
   try {
-    const endpoints = data.start_id && data.end_id ? { start: data.start_id, end: data.end_id } : undefined;
-    const results = await recommendRoutes({
-      mode: data.mode, region: data.region, date: data.date, days: Number(data.days),
-      novice: data.experience === 'novice', limit: Number(data.limit), unit: data.unit,
-    }, signal, endpoints, page.catalogOnly, true);
+    results = await recommendRoutes(prefs, signal, endpoints, page.catalogOnly, true);
     if (signal.aborted) return;
-    suggestions = results.plans;
-    diagnostics = results.diagnostics;
+    const availableDays = results.diagnostics.supported_days ?? [];
+    if (!results.plans.length && !results.closedPlans.length && prefs.days > 1 && !availableDays.includes(prefs.days) && availableDays.includes(1)) {
+      const days = availableDays.length ? availableDays.join('、') + ' 天' : '暂无已收录方案';
+      fallback = `所选 ${prefs.days} 天暂无可用资料（当前收录：${days}）。下方按 1 天查询，日期、起终点和每日上限沿用原设置。`;
+      results = await recommendRoutes({ ...prefs, days: 1 }, signal, endpoints, page.catalogOnly, true);
+    }
+    if (signal.aborted) return;
   } catch (error) {
     if (signal.aborted) return;
     output.innerHTML = `<p class="empty">${esc(error.message)}</p>`;
     return;
   }
-  const allowCatalog = !data.start_id && Number(data.days) === 1
+  suggestions = [...results.plans, ...results.closedPlans];
+  const { diagnostics } = results;
+  const allowCatalog = !data.start_id && (prefs.days === 1 || fallback)
     && regions.get(data.region)?.has_catalog_segments;
-  const switcher = allowCatalog ? `<p><button type="button" data-candidates="catalog"
-    >${page.catalogOnly ? '返回规划路线' : '浏览步道路段'}</button></p>` : '';
+  const switcher = (fallback ? `<p class="callout" role="status">${esc(fallback)}</p>` : '') + (allowCatalog
+    ? `<p><button type="button" data-candidates="catalog">${page.catalogOnly ? '返回规划路线' : '浏览步道路段'}</button></p>` : '');
   if (!suggestions.length) {
     const reasons = [
-      diagnostics.insufficient_overnights && `${diagnostics.insufficient_overnights} 条缺少足够的已核对过夜点`,
+      diagnostics.insufficient_overnights && `${diagnostics.insufficient_overnights} 条缺少该徒步方式所需的已核对过夜点`,
+      diagnostics.multi_day_only && `${diagnostics.multi_day_only} 条仅支持多日行程`,
       diagnostics.over_limit && `${diagnostics.over_limit} 条无法在所设每日上限内走完或分段`,
-      diagnostics.closed && `${diagnostics.closed} 条会经过行程当天已核实的封闭路段`,
     ].filter(Boolean);
     const summary = diagnostics.candidates
       ? `没有符合条件的路线。检查了 ${diagnostics.candidates} 条候选。`
       : '当前区域或这组起终点暂无候选路线。';
     output.innerHTML = switcher + `<p class="empty">${summary}</p>`
-      + (reasons.length ? `<ul class="subtext">${reasons.map((reason) => `<li>${reason}</li>`).join('')}</ul>` : '');
+      + (reasons.length ? `<ul class="subtext">${reasons.map((reason) => `<li>${reason}</li>`).join('')}</ul>` : '')
+      + (prefs.days > 1 && !fallback ? '<p><button type="button" data-candidates="single">用同样条件查看 1 天方案</button></p>' : '');
     return;
   }
   candidatePage = 0;
-  const pair = suggestions[0].route.endpoint_pair;
+  const pair = endpoints ? suggestions[0].route.endpoint_pair : null;
   output.innerHTML = `
     ${switcher}
+    <p class="subtext">${diagnostics.candidates} 条参与筛选 · ${results.plans.length} 条可规划${results.closedPlans.length ? ` · ${results.closedPlans.length} 条因封闭仅供查看` : ''}</p>
     ${pair ? `<h2>${esc(pair.start_name)} → ${esc(pair.end_name)}</h2>` : ''}
     <div class="candidate-filters">
       <label>搜索路线<input type="search" id="candidate-search" placeholder="路线名或 OSM 编号"></label>
+      ${suggestions.some((plan) => plan.roadNotices.length) ? `<label>路况<select id="candidate-notices">
+        <option value="">全部路线</option><option value="marked">有已发布路况</option>
+        ${results.closedPlans.length ? '<option value="closed">已核实封闭</option>' : ''}
+      </select></label>` : ''}
     </div>
     <p id="candidate-count" class="subtext" role="status"></p>
     <p id="candidate-map-actions"><button type="button" data-candidates="map" aria-controls="candidate-map-view" aria-expanded="false">在地图上比较本页</button></p>
@@ -209,7 +250,9 @@ function showCandidateMap(expanded) {
 
 function renderCandidatePage() {
   showCandidateMap(false);
-  const selection = paginateCandidates(suggestions, $('#candidate-search').value, candidatePage);
+  const noticeFilter = $('#candidate-notices')?.value;
+  const selection = paginateCandidates(suggestions, $('#candidate-search').value, candidatePage,
+    (plan) => noticeFilter === 'closed' ? plan.closed : noticeFilter !== 'marked' || plan.roadNotices.length);
   const { totalPages, count } = selection;
   candidatePage = selection.index;
   displayedCandidates = selection.entries;
@@ -218,7 +261,8 @@ function renderCandidatePage() {
   $('#candidate-cards').innerHTML = displayedCandidates.map(({ plan, index }) => `
     <article class="candidate"><div><h3>${esc(plan.route.name)}</h3><p>${plan.km} 公里 · ${ascentLabel(plan.ascent)} · 单日最长约 ${minutes(plan.maxMinutes)} · ${estimateLabel(plan.trail)}${plan.timeLimitUnconfirmed ? ' · 是否符合时间上限待核对' : ''}</p>
     <p class="hint">${esc(plan.route.surface)} · ${plan.route.is_catalog_segment ? '路网候选，通行状态待核对' : sourceLabel[plan.route.sourceKind]}${plan.completed ? (plan.route.endpoint_pair ? ' · 已走过' : ' · 已走过，排序已调低') : ''}</p></div>
-    <div class="candidate-actions"><button data-route="${index}" type="button">查看行程</button><button data-route="${index}" data-view="map" type="button">路线地图</button><button data-route="${index}" data-view="equipment" type="button">装备清单</button></div></article>`).join('') || '<p class="empty">没有匹配此搜索条件的路线。</p>';
+    <div class="candidate-actions">${plan.closed ? '' : `<button data-route="${index}" type="button">查看行程</button>`}<button data-route="${index}" data-view="map" type="button">${plan.closed ? '查看封闭位置' : '路线地图'}</button>${plan.closed ? '' : `<button data-route="${index}" data-view="equipment" type="button">装备清单</button>`}</div>
+    ${noticeMarkup(plan.roadNotices)}</article>`).join('') || '<p class="empty">没有匹配此搜索条件的路线。</p>';
   $('#candidate-pages').innerHTML = totalPages > 1 ? `
     <button type="button" data-candidates="previous" ${candidatePage === 0 ? 'disabled' : ''}>上一页</button>
     <button type="button" data-candidates="next" ${candidatePage + 1 === totalPages ? 'disabled' : ''}>下一页</button>` : '';
@@ -384,15 +428,13 @@ function chooseDestination(preferred) {
 }
 
 function describeEndpoints() {
-  const { start_id: start, end_id: end, days } = form.elements;
+  const { start_id: start, end_id: end } = form.elements;
   const pair = availablePairs.find((item) => item.start_id === start.value && item.end_id === end.value);
   const status = $('#endpoint-note');
-  if (start.value && days.value !== '1') {
-    status.textContent = '指定起终点支持单日路线。可将行程改为 1 天，或将起点设回不限。';
-  } else if (pair) {
-    status.textContent = `有 ${pair.options} 条步行方案，推荐时会按每日上限继续筛选。`;
+  if (pair) {
+    status.textContent = `该方向收录 ${pair.options} 条方案，查询时按天数、过夜条件和每日上限筛选。`;
   } else {
-    status.textContent = start.value ? '请选择终点。' : '可指定单日起终点，也可使用不限起点搜索整个区域。';
+    status.textContent = start.value ? '请选择终点。' : '可指定起终点，也可搜索整个区域的路线。';
   }
 }
 
@@ -404,6 +446,7 @@ async function syncEndpoints(startId, endId) {
   pairsRequest?.abort();
   pairsRequest = undefined;
   const region = form.elements.region.value;
+  describeRegionDays();
   const supported = Boolean(regions.get(region)?.has_endpoint_pairs);
   const status = $('#endpoint-note');
   const retry = $('#retry-endpoints');
@@ -471,7 +514,7 @@ function validateDate() {
 }
 
 function showPage(destination) {
-  if ((destination.saved && destination.owner !== account?.id) || (destination.screen === 'saved' && !account)) {
+  if (destination.screen !== 'settings' && (!account || destination.owner !== account.id)) {
     destination = { screen: 'settings', fields: Object.fromEntries(new FormData(form)) };
   }
   closeRouteMap();
@@ -496,7 +539,7 @@ function showPage(destination) {
 }
 
 function navigate(destination) {
-  if (destination.saved) destination = { ...destination, owner: account?.id };
+  if (destination.screen !== 'settings') destination = { ...destination, owner: account?.id };
   if (page.screen === 'settings') {
     window.history.replaceState({ hikingApiPage: { ...page, fields: Object.fromEntries(new FormData(form)) } }, '');
   }
@@ -623,23 +666,20 @@ function renderPlan() {
   const { plan, view } = page;
   const { preferences, route } = plan;
   const saved = Boolean(page.saved && !page.campChanges.length);
-  const roadNotices = (plan.roadNotices ?? []).map((notice) =>
-    `<p class="callout">${notice.kind === 'closure' ? '已核实封闭' : '已核实路况'} · ${esc(notice.summary)}
-      <br>有效日期 ${esc(notice.valid_from)} 至 ${esc(notice.valid_through)}
-      · <a href="${esc(notice.evidence_url)}" target="_blank" rel="noopener noreferrer">核实来源</a></p>`).join('');
   trip.innerHTML = `
     <div class="section-head"><h1 class="screen-title" id="trip-heading" tabindex="-1">${esc(route.name)}</h1><span class="tag">${modeLabel(preferences.mode)} · ${preferences.days} 天</span></div>
     <p class="subtext">${esc(preferences.date)} 出发 · ${plan.km} 公里 · ${ascentLabel(plan.ascent)}${route.source ? ` · <a href="${esc(route.source)}" target="_blank" rel="noopener noreferrer">路线来源</a>` : ' · 模拟路线'}</p>
     <div id="trip-weather-signal" role="status">${weatherSignal(plan)}</div>
-    ${roadNotices}
-    <div class="detail-nav" role="group" aria-label="路线详情">
+    ${noticeMarkup(plan.roadNotices)}
+    ${plan.closed ? '<p class="field-error">所选日期路线有已核实封闭，仅供查看位置。</p>' : ''}
+    <div class="detail-nav" role="group" aria-label="路线详情" ${plan.closed ? 'hidden' : ''}>
       <button type="button" id="view-itinerary" data-action="view" data-view="itinerary" aria-pressed="${view === 'itinerary'}">逐日行程</button>
       <button type="button" id="view-map" data-action="view" data-view="map" aria-pressed="${view === 'map'}">路线地图</button>
       <button type="button" id="view-equipment" data-action="view" data-view="equipment" aria-pressed="${view === 'equipment'}">装备清单</button>
       <button type="button" id="view-weather" data-action="view" data-view="weather" aria-pressed="${view === 'weather'}">天气与风险</button>
     </div>
     <div id="trip-view">${tripContent(plan, view)}</div>
-    <div class="actions"><button class="primary" type="button" id="save-trip" data-action="save" ${saved ? 'disabled' : ''}>${saved ? '已保存' : '保存行程'}</button><button type="button" data-action="print" ${saved ? '' : 'disabled'}>打印／另存为 PDF</button></div><p class="hint" id="action-note" role="status">${saved ? '已保存，可在「我的行程」中查看。' : '保存后可打印完整行程。此演示站的行程向所有访客开放。'}</p>`;
+    ${plan.closed ? '' : `<div class="actions"><button class="primary" type="button" id="save-trip" data-action="save" ${saved ? 'disabled' : ''}>${saved ? '已保存' : '保存行程'}</button><button type="button" data-action="print" ${saved ? '' : 'disabled'}>打印／另存为 PDF</button></div><p class="hint" id="action-note" role="status">${saved ? '已保存，可在「我的行程」中查看。' : '保存后可从本账号查看和打印。'}</p>`}`;
 }
 
 async function refreshArchive(signal) {
@@ -656,10 +696,19 @@ async function refreshArchive(signal) {
 }
 
 function renderArchive() {
-  archive.innerHTML = savedEntries.length ? savedEntries.map((entry) =>
-    `<div class="saved-row"><div><strong>${esc(entry.plan.route.name)}</strong><div class="hint">${esc(entry.plan.preferences.date)} 出发 · ${entry.plan.preferences.days} 天 · ${modeLabel(entry.plan.preferences.mode)}</div></div>
-      <div class="actions"><button type="button" data-action="open" data-id="${esc(entry.id)}">查看</button><button type="button" data-action="complete" data-id="${esc(entry.id)}" ${entry.completed ? 'disabled' : ''}>${entry.completed ? '已完成' : '标记完成'}</button></div>
-    </div>`).join('') : '<p class="subtext">保存路线后，行程会显示在这里。</p>';
+  const completed = page.completed === true;
+  const entries = savedEntries.filter((entry) => entry.completed === completed);
+  const pendingCount = savedEntries.filter((entry) => !entry.completed).length;
+  const tabs = `<nav class="detail-nav" aria-label="行程状态">
+    <button type="button" data-archive="pending" aria-pressed="${!completed}">未完成（${pendingCount}）</button>
+    <button type="button" data-archive="completed" aria-pressed="${completed}">已完成（${savedEntries.length - pendingCount}）</button>
+    </nav>`;
+  archive.innerHTML = tabs + (entries.length ? entries.map((entry) =>
+    `<div class="saved-row"><div><strong>${esc(entry.plan.route.name)}</strong><div class="hint">${esc(entry.plan.preferences.date)} 出发 · ${entry.plan.preferences.days} 天 · ${modeLabel(entry.plan.preferences.mode)}</div>
+      ${noticeMarkup(entry.plan.roadNotices)}</div>
+      <div class="actions"><button type="button" data-action="open" data-id="${esc(entry.id)}">查看</button>
+      ${completed ? '' : `<button type="button" data-action="complete" data-id="${esc(entry.id)}">标记完成</button>`}</div>
+    </div>`).join('') : `<p class="subtext">暂无${completed ? '已' : '未'}完成的行程。</p>`);
   archive.insertAdjacentHTML('beforeend', '<p class="hint" id="archive-note" role="status"></p>');
 }
 
@@ -681,6 +730,7 @@ async function preparePrint(plan, savedId) {
   sheet.innerHTML = `
     <header><h1>${esc(route.name)}</h1>
     <p>${esc(preferences.region)}　·　${dates[0]} 出发　·　${modeLabel(preferences.mode)} ${preferences.days} 天　·　${plan.km} 公里　·　${ascentLabel(plan.ascent)}</p></header>
+    ${noticeMarkup(plan.roadNotices)}
     <h2>逐日行程</h2><table><thead><tr><th>行程日期</th><th>起点与终点</th><th>里程 / 爬升 / 用时</th><th>过夜地点</th></tr></thead>
     <tbody>${trail.map((day, i) => `<tr><td>第 ${i+1} 天<br>${dates[i].slice(5)}</td>
       <td>${esc(day.start)} → ${esc(day.end)}</td>
@@ -726,11 +776,10 @@ form.elements.unit.addEventListener('change', () => {
 });
 $('#retry-endpoints').addEventListener('click', () => void syncEndpoints());
 form.elements.region.addEventListener('change', () => void syncEndpoints());
-form.elements.days.addEventListener('change', () => {
-  if (availablePairs.length) describeEndpoints();
+form.addEventListener('change', (event) => {
+  if (event.target.name === 'mode') describeRegionDays();
 });
 form.elements.start_id.addEventListener('change', () => {
-  if (form.elements.start_id.value) form.elements.days.value = '1';
   chooseDestination(form.elements.end_id.value);
 });
 form.elements.end_id.addEventListener('change', describeEndpoints);
@@ -742,9 +791,13 @@ form.addEventListener('submit', (event) => {
     dateInput.focus();
     return;
   }
-  if (form.elements.start_id.value && form.elements.days.value !== '1') {
+  if (!account) {
+    openLogin();
+    return;
+  }
+  if (form.elements.start_id.value && !form.elements.end_id.value) {
     describeEndpoints();
-    form.elements.days.focus();
+    $('#end-id-input').focus();
     return;
   }
   navigate({ screen: 'candidates', fields: Object.fromEntries(new FormData(form)) });
@@ -752,29 +805,34 @@ form.addEventListener('submit', (event) => {
 document.querySelectorAll('[data-screen]').forEach((button) => {
   button.addEventListener('click', async () => {
     if (button.dataset.screen === 'saved') {
-      await accountReady;
       if (!account) {
         openLogin();
         return;
       }
     }
-    if (button.dataset.screen !== page.screen) navigate({ screen: button.dataset.screen });
+    if (button.dataset.screen !== page.screen) navigate({ screen: button.dataset.screen, completed: false });
   });
 });
 document.querySelectorAll('[data-back]').forEach((button) => {
   button.addEventListener('click', () => window.history.back());
 });
 function viewCandidate(index, view = 'itinerary') {
-  navigate({ screen: 'trip', plan: suggestions[index], campChanges: [], view });
+  const plan = suggestions[index];
+  if (plan) navigate({ screen: 'trip', plan, campChanges: [], view: plan.closed ? 'map' : view });
 }
 
 function changeCandidateFilter(event) {
-  if (event.target.id !== 'candidate-search') return;
+  if (!['candidate-search', 'candidate-notices'].includes(event.target.id)) return;
   candidatePage = 0;
   renderCandidatePage();
 }
 
-output.addEventListener('input', changeCandidateFilter);
+output.addEventListener('input', (event) => {
+  if (event.target.id === 'candidate-search') changeCandidateFilter(event);
+});
+output.addEventListener('change', (event) => {
+  if (event.target.id === 'candidate-notices') changeCandidateFilter(event);
+});
 
 output.addEventListener('click', (event) => {
   const button = event.target.closest('button');
@@ -783,7 +841,9 @@ output.addEventListener('click', (event) => {
     viewCandidate(Number(button.dataset.route), button.dataset.view);
     return;
   }
-  if (button.dataset.candidates === 'catalog') {
+  if (button.dataset.candidates === 'single') {
+    navigate({ screen: 'candidates', fields: { ...page.fields, days: '1' } });
+  } else if (button.dataset.candidates === 'catalog') {
     closeRouteMap();
     screenRequest?.abort();
     screenRequest = new AbortController();
@@ -864,6 +924,12 @@ trip.addEventListener('click', (event) => {
 });
 
 archive.addEventListener('click', (event) => {
+  const tab = event.target.closest('button[data-archive]');
+  if (tab) {
+    const completed = tab.dataset.archive === 'completed';
+    if (completed !== page.completed) navigate({ screen: 'saved', completed });
+    return;
+  }
   const button = event.target.closest('button[data-id]');
   if (!button) return;
   const entry = savedEntries.find(({ id }) => id === button.dataset.id);
@@ -898,7 +964,6 @@ async function initialize() {
   note.textContent = '';
   try {
     const result = await loadRegions();
-    await accountReady;
     if (!result.length) {
       region.options[0].textContent = '暂无地区';
       note.textContent = '暂无地区数据，请导入路线后重试。';
@@ -915,7 +980,6 @@ async function initialize() {
       else void syncEndpoints();
       window.history.replaceState({ hikingApiPage: page }, '');
     }
-    if (loginTarget === 'review' && !account) openLogin();
   } catch (error) {
     region.options[0].textContent = '地区未加载';
     note.textContent = error.message;
@@ -923,4 +987,14 @@ async function initialize() {
   }
 }
 $('#retry-regions').addEventListener('click', () => void initialize());
-void initialize();
+getAccount().then((value) => {
+  setAccount(value);
+  if (value) void initialize();
+  else if (loginTarget === 'review') openLogin();
+}).catch((error) => {
+  setAccount(null);
+  $('#account-status').hidden = false;
+  $('#account-status').textContent = error.message;
+}).finally(() => {
+  $('#planner-login').disabled = false;
+});

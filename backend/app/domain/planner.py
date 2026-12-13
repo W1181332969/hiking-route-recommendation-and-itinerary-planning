@@ -118,7 +118,7 @@ class ItineraryPlanner:
         return day.distance_meters <= self.preferences.limit * 1000
 
     def plan(self) -> tuple[Day, ...] | None:
-        if self.route.region != self.preferences.region:
+        if self.route.region != self.preferences.region or self.preferences.days < self.route.minimum_days:
             return None
         terminal = len(self.route.nodes) - 1
         nights = {index: self.overnight(index) for index in range(1, terminal)}

@@ -80,6 +80,7 @@ class Route(RouteData):
     surface: Text
     source_kind: Literal["demo", "published", "osm"]
     is_catalog_segment: bool = False
+    minimum_days: int = Field(default=1, ge=1, le=7)
     endpoint_pair: EndpointPair | None = None
     source_url: HttpUrl | None = None
     source_references: list[HttpUrl] = Field(default_factory=list)

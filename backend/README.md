@@ -77,7 +77,7 @@ uv run --locked --extra osm python -m scripts.build_route_node_catalog data/raw/
 
 服务启动时会创建或更新 `admin` 账户。默认演示密码为 `123456`，从服务器 IP 访问时也可以使用。配置了 `HIKING_ADMIN_PASSWORD` 时使用配置值，密码变化会撤销已有管理员会话。新行程和反馈归属当前账户，历史无主行程在管理员初始化时归到 `admin`。注册保留 `admin` 用户名，普通账户没有审核权限。
 
-发布需填写核实来源与截止日，有效期按北京时间计算并包含截止当天。只有已核实的封闭会按 OSM 共用路段影响每日规划、备选或新存档。施工等其他核实信息显示为提示。已存行程保留原快照，重新打开时展示与该行程日期相关的已核实路况。无可匹配轨迹的路线目前只能按原有资料规划。
+发布需填写核实说明与截止日（来源链接选填），有效期按北京时间计算并包含截止当天。只有已核实的封闭会按 OSM 共用路段影响每日规划、备选或新存档。施工等其他核实信息显示为提示。已存行程保留原快照，重新打开时展示与该行程日期相关的已核实路况。无可匹配轨迹的路线目前只能按原有资料规划。
 
 ### 江夏梁子湖两日线
 
@@ -87,7 +87,9 @@ uv run --locked --extra osm python -m scripts.build_route_node_catalog data/raw/
 
 `/api/regions` 根据路线库返回地区及是否有预设起终点。前端按选中的地区读取起终点，新增地区无需修改页面。有正式名称、适合在普通推荐中展示的起终点方案，可在 `endpoint_pair` 中设置 `list_in_region`。
 
-原有明神道和清神道保存在 `data/wudang_walks.json`，共用朝天宫岔口与金顶入口。估时参考湖北日报公开区间的上沿，清神道 90 分钟，明神道 120 分钟。新增的 `data/wudang_endpoints.json` 以 8 个已匹配到路网的点生成步行方案，包含南岩、榔梅祠、黄龙洞和琼台。两份清单合计 56 组有方向的起终点、92 个方案。琼台至金顶按步道计算。 [登山路线资料](https://news.hubeidaily.net/pc/c_2122326.html) · [武当山景区公告](https://rp.chinawudang.com/notice.html)
+原有明神道和清神道保存在 `data/wudang_walks.json`，共用朝天宫岔口与金顶入口。估时参考湖北日报公开区间的上沿，清神道 90 分钟，明神道 120 分钟。新增的 `data/wudang_endpoints.json` 以 8 个已匹配到路网的点生成步行方案，包含南岩、榔梅祠、黄龙洞和琼台。两份清单合计 56 组有方向的起终点、92 个单日方案。琼台至金顶按步道计算。 [登山路线资料](https://news.hubeidaily.net/pc/c_2122326.html) · [武当山景区公告](https://rp.chinawudang.com/notice.html)
+
+`data/seeds/additional_walks.json` 收录了 4 条武当山轻装多日方案。分段使用已有路网轨迹，南岩乌鸦岭为两日线过夜接驳点，三日线在金顶附近再安排一晚，终点延伸到琼台。住宿核验资料只确认区域有住宿，可用性须预约确认。该文件同时收录梁子湖北岸的 4 条单日分段及反向两日方案，按原始已审阅的 OSM 道路核对反向通行，反向爬升暂缺。 [武当山住宿公开资料](https://news.hubeidaily.net/pc/c_2122315.html)
 
 `data/jiangxia_endpoints.json` 覆盖八分山山脊和周边步道、青龙山附近步道、大花山南北侧部分步道。11 个点生成 34 组有方向的起终点、80 个方案。两地清单均明确列出纳入规划的 OSM way，生成时只在这些已选的可步行路段上连线。公开活动路线和公园介绍用于核对区域与地标，生成的具体组合来自 OSM 步行路网。 [江夏纸坊徒步路线](https://www.wuhan.gov.cn/whyw/gqdt/202505/t20250531_2589204.shtml) · [熊廷弼公园](https://www.jiangxia.gov.cn/mljx_22450/jxmp/rwjg/202407/t20240724_2433047.shtml)
 
@@ -165,3 +167,5 @@ npm run test:browser
 ```
 
 浏览器测试默认使用 `backend/.venv` 的 Python，也可用 `HIKING_PYTHON` 指定解释器。若 Chromium 已独立安装，可用 `HIKING_CHROMIUM` 指定可执行文件。
+
+性能脚本默认使用演示管理员账号登录。自定义演示环境可通过 `HIKING_BENCH_USERNAME` 和 `HIKING_BENCH_PASSWORD` 指定账号。

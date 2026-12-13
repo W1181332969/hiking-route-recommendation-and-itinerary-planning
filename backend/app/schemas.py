@@ -64,12 +64,15 @@ class RecommendationDiagnostics(BaseModel):
     candidates: int = 0
     insufficient_overnights: int = 0
     over_limit: int = 0
+    multi_day_only: int = 0
     closed: int = 0
+    supported_days: list[int] = Field(default_factory=list)
 
 
 class RecommendationResult(BaseModel):
     plans: list[Plan]
     diagnostics: RecommendationDiagnostics
+    closed_plans: list[Plan] = Field(default_factory=list)
 
 
 class EndpointAvailability(BaseModel):
@@ -143,8 +146,8 @@ class ReviewDecision(Input):
 
     @model_validator(mode="after")
     def validate_publication(self) -> "ReviewDecision":
-        if self.action == "approve" and (self.valid_through is None or self.evidence_url is None):
-            raise ValueError("发布需填写核实来源和失效日期。")
+        if self.action == "approve" and self.valid_through is None:
+            raise ValueError("发布需填写有效期截至日期。")
         if self.action != "approve" and (self.valid_through is not None or self.evidence_url is not None):
             raise ValueError("失效日期和证据链接只在发布时填写。")
         return self
@@ -175,7 +178,8 @@ class RoadNotice(BaseModel):
     id: str
     kind: FeedbackKind
     summary: str
-    evidence_url: HttpUrl
+    evidence_url: HttpUrl | None = None
+    geometry: list[Point] = Field(default_factory=list)
     valid_from: date
     valid_through: date
 

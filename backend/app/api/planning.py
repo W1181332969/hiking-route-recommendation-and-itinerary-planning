@@ -1,13 +1,13 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from app.domain.planner import Preferences
 from app.domain.route import RouteId
 from app.persistence.repositories import RouteRepository
 from app.schemas import EndpointAvailability, Plan, PlanRequest, RecommendationDiagnostics, RecommendationResult, RerouteRequest
 from app.services import recommendation, reroute
-from .dependencies import Database, OptionalAccount
+from .dependencies import Account, Database, require_account
 
-router = APIRouter(prefix="/api", tags=["planning"])
+router = APIRouter(prefix="/api", tags=["planning"], dependencies=[Depends(require_account)])
 
 
 @router.get("/endpoint-pairs")
@@ -23,29 +23,30 @@ def endpoint_pairs(region: str, session: Database) -> list[EndpointAvailability]
 
 @router.post("/recommendations")
 def recommend(
-    preferences: Preferences, session: Database, account: OptionalAccount, include_catalog: bool = False,
+    preferences: Preferences, session: Database, account: Account, include_catalog: bool = False,
     start_id: RouteId | None = None, end_id: RouteId | None = None, catalog_only: bool = False,
-    explain: bool = False,
+    explain: bool = False, all_pairs: bool = False,
 ) -> list[Plan] | RecommendationResult:
     endpoints = None
     if start_id is not None or end_id is not None:
-        if not start_id or not end_id or start_id == end_id or preferences.days != 1:
-            raise HTTPException(422, "请选择不同的起终点，并将行程设为 1 天。")
+        if not start_id or not end_id or start_id == end_id:
+            raise HTTPException(422, "请选择不同的起终点。")
         endpoints = (start_id, end_id)
     if catalog_only and (endpoints or preferences.days != 1):
         raise HTTPException(422, "步道路段浏览仅支持单日，且不能指定起终点。")
     diagnostics = RecommendationDiagnostics() if explain else None
+    closed_plans: list[Plan] = []
     plans = recommendation.recommend(
         session, preferences, include_catalog=include_catalog, endpoints=endpoints, catalog_only=catalog_only,
-        diagnostics=diagnostics, owner_id=account.id if account else None,
+        diagnostics=diagnostics, owner_id=account.id, all_pairs=all_pairs, closed_plans=closed_plans,
     )
-    return RecommendationResult(plans=plans, diagnostics=diagnostics) if diagnostics is not None else plans
+    return RecommendationResult(plans=plans, diagnostics=diagnostics, closed_plans=closed_plans) if diagnostics is not None else plans
 
 
 @router.post("/plans/preview")
-def preview(request: PlanRequest, session: Database, account: OptionalAccount) -> Plan:
+def preview(request: PlanRequest, session: Database, account: Account) -> Plan:
     try:
-        return recommendation.preview(session, request, account.id if account else None)[1]
+        return recommendation.preview(session, request, account.id)[1]
     except recommendation.RouteNotFound as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
     except ValueError as error:
@@ -53,12 +54,12 @@ def preview(request: PlanRequest, session: Database, account: OptionalAccount) -
 
 
 @router.post("/plans/reroute")
-def reroute_plan(request: RerouteRequest, session: Database, account: OptionalAccount) -> list[Plan]:
+def reroute_plan(request: RerouteRequest, session: Database, account: Account) -> list[Plan]:
     route = RouteRepository(session).get(request.route_id)
     if route is None:
         raise HTTPException(404, "路线不存在。")
     try:
-        owner_id = account.id if account else None
+        owner_id = account.id
         return [plan for _, plan in reroute.choices(session, route, request.preferences, request.section, owner_id)]
     except ValueError as error:
         raise HTTPException(422, detail=str(error)) from error

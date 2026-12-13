@@ -48,13 +48,16 @@ function reviewForm(report) {
   reason.required = true;
   reason.maxLength = 500;
   reason.rows = 2;
+  reason.placeholder = "例如：景区工作人员确认该路段临时施工，建议绕行";
   const evidence = element('input');
   evidence.type = 'url';
+  evidence.placeholder = '例如：https://…（选填）';
   const end = element('input');
   end.type = 'date';
   end.min = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
-  const evidenceField = field('核实来源链接', evidence);
+  const evidenceField = field('核实来源链接（选填）', evidence);
   const endField = field('有效期截至（含当天）', end);
+  endField.append(element('small', '请选择公告或现场核实给出的截止日期。'));
   const save = element('button', '确认审核');
   save.type = 'submit';
   const message = element('p');
@@ -62,7 +65,8 @@ function reviewForm(report) {
   function updateFields() {
     const approval = decision.value === 'approve';
     evidenceField.hidden = endField.hidden = !approval;
-    evidence.required = end.required = approval;
+    end.required = approval;
+    reason.placeholder = approval ? "例如：联系景区确认临时施工，建议绕行" : "例如：经核对，所报路段可正常通行";
   }
   decision.addEventListener('change', updateFields);
   updateFields();
@@ -72,7 +76,7 @@ function reviewForm(report) {
     save.disabled = true;
     const body = { revision: report.revision, action: decision.value, reason: reason.value.trim() };
     if (decision.value === 'approve') {
-      body.evidence_url = evidence.value;
+      if (evidence.value.trim()) body.evidence_url = evidence.value.trim();
       body.valid_through = end.value;
     }
     try {
@@ -148,8 +152,7 @@ async function load(confirmation = '') {
   }
 }
 
-access.addEventListener('submit', (event) => {
-  event.preventDefault();
+access.elements.status.addEventListener('change', () => {
   offset = 0;
   void load();
 });

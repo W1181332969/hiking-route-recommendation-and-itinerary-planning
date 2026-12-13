@@ -81,10 +81,16 @@ export async function recommendRoutes(preferences, signal, endpoints, catalogOnl
   } else if (catalogOnly) {
     params.set('catalog_only', 'true');
   }
-  if (explain) params.set('explain', 'true');
+  if (explain) {
+    params.set('explain', 'true');
+    if (!endpoints && !catalogOnly && preferences.days === 1) params.set('all_pairs', 'true');
+  }
   const path = params.size ? '/recommendations?' + params : '/recommendations';
   const result = await request(path, { method: 'POST', body: preferences, signal });
-  return explain ? { plans: result.plans.map(planView), diagnostics: result.diagnostics } : result.map(planView);
+  return explain ? {
+    plans: result.plans.map(planView), diagnostics: result.diagnostics,
+    closedPlans: (result.closed_plans ?? []).map((plan) => ({ ...planView(plan), closed: true })),
+  } : result.map(planView);
 }
 
 export async function loadRegions() {

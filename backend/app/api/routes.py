@@ -1,15 +1,15 @@
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, HttpUrl
 
 from app.domain.route import Route, RouteId, WeatherPoint
 from app.persistence.repositories import RouteRepository
 from app.schemas_map import RouteMap
 
-from .dependencies import Database
+from .dependencies import Database, require_account
 
-router = APIRouter(prefix="/api/routes", tags=["routes"])
+router = APIRouter(prefix="/api/routes", tags=["routes"], dependencies=[Depends(require_account)])
 
 
 class RouteSummary(BaseModel):

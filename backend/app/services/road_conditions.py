@@ -39,7 +39,8 @@ def published_between(session: Session, first: date, last: date) -> list[tuple[R
         decision = row.details["audit"][-1]
         notice = RoadNotice(
             id=row.id, kind=row.details["request"]["kind"], summary=decision["reason"],
-            evidence_url=decision["evidence_url"], valid_from=row.valid_from, valid_through=row.valid_through,
+            evidence_url=decision.get("evidence_url"), geometry=row.details["geometry"],
+            valid_from=row.valid_from, valid_through=row.valid_through,
         )
         reports.append((notice, edges(tuple(row.details["osm_node_ids"]))))
     return reports

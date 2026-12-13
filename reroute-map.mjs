@@ -24,7 +24,7 @@ export const rerouteMarkup = `
             <option value="track_error">轨迹偏差</option><option value="other">其他路况</option>
           </select>
           <label for="route-report-note">情况说明（可选）</label>
-          <textarea id="route-report-note" name="note" rows="2" maxlength="500"></textarea>
+          <textarea id="route-report-note" name="note" rows="2" maxlength="500" placeholder="例如：路段正施工，围挡位置靠近入口"></textarea>
           <button type="submit">提交反馈</button>
           <p id="route-report-status" class="hint" role="status"></p>
         </form>

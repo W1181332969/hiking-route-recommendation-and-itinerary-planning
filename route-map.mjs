@@ -1,3 +1,4 @@
+import { planDates } from './forecast.mjs';
 import { getRouteMap, getRouteMaps } from './api.mjs';
 import { mountReroute, rerouteMarkup } from './reroute-map.mjs';
 
@@ -84,6 +85,22 @@ function marker(layer, point, label, text) {
   L.marker(coordinates(point), { icon, title: text, alt: text }).bindPopup(popup).addTo(layer);
 }
 
+function drawRoadNotices(layer, notices, selection = '') {
+  let count = 0;
+  for (const notice of notices) {
+    if (selection && (selection < notice.valid_from || selection > notice.valid_through)) continue;
+    if (!notice.geometry?.length) continue;
+    const points = notice.geometry.map(coordinates);
+    const popup = document.createElement('p');
+    popup.textContent = (notice.kind === 'closure' ? '已核实封闭：' : '已核实路况：') + notice.summary;
+    L.polyline(points, { color: notice.kind === 'closure' ? '#af2520' : '#a45110',
+      weight: 8, dashArray: '6 5', className: 'published-road-notice' }).bindPopup(popup).addTo(layer);
+    marker(layer, notice.geometry[Math.floor(points.length / 2)], '警', popup.textContent);
+    count++;
+  }
+  return count;
+}
+
 function drawRoute(map, legend, plan, data, selection, onSectionClick) {
   const overlay = L.layerGroup().addTo(map);
   const bounds = L.latLngBounds();
@@ -119,6 +136,13 @@ function drawRoute(map, legend, plan, data, selection, onSectionClick) {
       marker(overlay, destination.point, day.night ? '宿' : '终', day.night ? `${destination.name} · ${day.night}` : destination.name);
       bounds.extend(coordinates(destination.point));
     }
+  }
+  const warningCount = drawRoadNotices(overlay, plan.roadNotices ?? [],
+    selection === '' ? '' : planDates(plan.preferences)[first]);
+  if (warningCount) {
+    const item = document.createElement('li');
+    item.textContent = '虚线和「警」为已核实的受影响路段';
+    legend.append(item);
   }
   if (!bounds.isValid()) {
     for (const { point, name } of data.nodes) {
@@ -158,7 +182,7 @@ export async function openRouteMap(plan, saved, onAdopt) {
     state.map = map;
     document.querySelector('#route-map-controls').hidden = !hasTrack;
     const legend = document.querySelector('#route-map-legend');
-    const onSectionClick = mountReroute(map, plan, saved, data, controller.signal, onAdopt);
+    const onSectionClick = plan.closed ? undefined : mountReroute(map, plan, saved, data, controller.signal, onAdopt);
     let overlay = drawRoute(map, legend, plan, data, picker.value, onSectionClick);
     picker.addEventListener('change', () => {
       overlay.remove();
@@ -205,10 +229,11 @@ export async function openComparisonMap(candidates, onView) {
     available.forEach(({ plan, index, data }, order) => {
       const color = colors[order % colors.length];
       const segments = data.segments.filter((segment) => segment.length >= 2);
-      const line = L.polyline(segments.map((segment) => segment.map(coordinates)), { color, weight: 5 }).addTo(map);
+      const line = L.polyline(segments.map((segment) => segment.map(coordinates)),
+        { color: plan.closed ? '#902f2c' : color, weight: 5, dashArray: plan.closed ? '8 5' : undefined }).addTo(map);
       const popup = document.createElement('div');
       const text = document.createElement('p');
-      text.textContent = `${plan.route.name} · ${plan.km.toFixed(2)} 公里`;
+      text.textContent = `${plan.route.name} · ${plan.km.toFixed(2)} 公里${plan.closed ? ' · 已核实封闭' : ''}`;
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = '查看此路线';
@@ -227,6 +252,8 @@ export async function openComparisonMap(candidates, onView) {
       legend.append(key);
       bounds.extend(line.getBounds());
     });
+    const notices = new Map(available.flatMap(({ plan }) => (plan.roadNotices ?? []).map((notice) => [notice.id, notice])));
+    drawRoadNotices(map, notices.values());
     const first = available[0];
     const pair = first.plan.route.endpoint_pair;
     if (pair && available.every(({ plan }) =>

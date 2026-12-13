@@ -41,6 +41,7 @@ def test_standalone_api(database):
     with TestClient(create_app(Settings(database, None))) as client:
         assert client.get("/").status_code == 404
         assert client.get("/api/route-feedback/review").status_code == 401
+        assert client.post("/api/auth/login", json={"username": "admin", "password": "123456"}).status_code == 200
         routes = client.get("/api/routes", params={"region": "武汉东湖"}).json()
         assert len([route for route in routes if not route["is_catalog_segment"]]) == 11
         assert len([route for route in routes if route["is_catalog_segment"]]) == 86
@@ -72,7 +73,11 @@ def test_accounts_isolate_itineraries_and_restrict_review(client, database):
     alice = TestClient(client.app)
     bob = TestClient(client.app)
     registration = {"username": "Alice", "password": "test-alice-password"}
-    assert anonymous.get("/api/itineraries").status_code == 401
+    for path in ("/api/itineraries", "/api/regions", "/api/routes", "/api/routes/shuxiang",
+                 "/api/routes/shuxiang/map", "/api/routes/maps?ids=shuxiang", "/api/endpoint-pairs?region=武汉东湖"):
+        assert anonymous.get(path).status_code == 401
+    for path, payload in (("/api/recommendations", PREFERENCES), ("/api/plans/preview", PLAN)):
+        assert anonymous.post(path, json=payload).status_code == 401
     assert anonymous.post("/api/auth/register", json={**registration, "username": "ADMIN"}).status_code == 409
     assert anonymous.post("/api/auth/register", json={**registration, "role": "admin"}).status_code == 422
     invalid = anonymous.post("/api/auth/login", json={"username": "alice", "password": "secret" * 50})
@@ -249,7 +254,18 @@ def test_liangzi_two_day_route_uses_camping_or_lodging_and_original_limits(clien
         request = dict(preferences, mode=mode)
         response = client.post("/api/recommendations", json=request)
         assert response.status_code == 200
-        [plan] = response.json()
+        plans = {plan["route_id"]: plan for plan in response.json()}
+        assert plans.keys() == {"jiangxia-liangzi-chengyi-two-days", "liangzi-muchang-to-lijiadian-2d"}
+        plan = plans["jiangxia-liangzi-chengyi-two-days"]
+        reverse = plans["liangzi-muchang-to-lijiadian-2d"]
+        assert reverse["days"][0]["start"] == plan["days"][1]["end"]
+        assert reverse["days"][1]["end"] == plan["days"][0]["start"]
+        for start, end, expected in (
+            ("liangzi-lijiadian", "liangzi-muchang", plan),
+            ("liangzi-muchang", "liangzi-lijiadian", reverse),
+        ):
+            url = f"/api/recommendations?start_id={start}&end_id={end}"
+            assert client.post(url, json=request).json() == [expected]
         if route is not None:
             assert plan["route_id"] == route
             assert plan["peak_minutes"] < heavy_minutes
@@ -263,9 +279,9 @@ def test_liangzi_two_day_route_uses_camping_or_lodging_and_original_limits(clien
         assert all(day["ascent_meters"] is not None for day in plan["days"])
         assert client.post("/api/recommendations", json=dict(request, limit=2)).json() == []
         result = client.post("/api/recommendations?explain=true", json=dict(request, limit=2)).json()
-        assert result["plans"] == [] and result["diagnostics"]["over_limit"] == 1
+        assert result["plans"] == [] and result["diagnostics"]["over_limit"] == 2
         result = client.post("/api/recommendations?explain=true", json=dict(request, days=3)).json()
-        assert result["diagnostics"]["insufficient_overnights"] == 1
+        assert result["diagnostics"]["insufficient_overnights"] == 6
     indexed = client.get(f"/api/routes/{route}/map").json()
     assert indexed["track_version"] and indexed["segments"][0][-1] == indexed["segments"][1][0]
 
@@ -409,7 +425,10 @@ def test_same_start_and_end_returns_distinct_saveable_tracks(client):
     assert len({str(track["segments"]) for track in tracks}) == 3
     shorter = client.post(url, json=dict(preferences, limit=4.1)).json()
     assert [plan["route_id"] for plan in shorter] == [plans[0]["route_id"]]
-    assert client.post(url, json=dict(preferences, days=2)).status_code == 422
+    result = client.post(url + "&explain=true", json=dict(preferences, days=2)).json()
+    assert result["plans"] == [] and result["diagnostics"]["supported_days"] == [1]
+    regional = client.post("/api/recommendations?all_pairs=true", json=preferences).json()
+    assert {plan["route_id"] for plan in plans} <= {plan["route_id"] for plan in regional}
     assert client.post("/api/recommendations?start_id=botanical&end_id=botanical", json=preferences).status_code == 422
     reverse = client.post("/api/recommendations?start_id=forest-west&end_id=botanical", json=preferences).json()
     assert reverse[0]["days"][0]["start"] == pair["end_name"]
@@ -534,7 +553,10 @@ def test_review_authorization_expiry_and_revocation_control_shared_routes(client
     assert published.status_code == 200
     assert published.json()["revision"] == 2
     assert [plan["route_id"] for plan in recommend()] == [alternative]
-    assert client.post(url + "&explain=true", json=prefs).json()["diagnostics"]["closed"] == 2
+    explained = client.post(url + "&explain=true", json=prefs).json()
+    assert explained["diagnostics"]["closed"] == 2
+    assert {plan["route_id"] for plan in explained["closed_plans"]} == {route_id, "od-bafen-east-bafen-ridge-3"}
+    assert explained["closed_plans"][0]["road_notices"][0]["geometry"]
     reverse = client.post("/api/recommendations?start_id=bafen-ridge&end_id=bafen-east", json=prefs).json()
     assert len(reverse) == 1
     assert len(recommend(today + timedelta(days=1))) == 3
@@ -550,10 +572,13 @@ def test_review_authorization_expiry_and_revocation_control_shared_routes(client
     assert client.get(saved_url).json()["plan"]["road_notices"] == []
 
     construction = submit("construction")
-    assert client.post(f"{review}/{construction}", json=approval).status_code == 200
+    approval_without_link = {key: value for key, value in approval.items() if key != "evidence_url"}
+    assert client.post(f"{review}/{construction}", json=approval_without_link).status_code == 200
     visible = recommend()
     assert len(visible) == 3
-    assert next(plan for plan in visible if plan["route_id"] == route_id)["road_notices"][0]["kind"] == "construction"
+    notice = next(plan for plan in visible if plan["route_id"] == route_id)["road_notices"][0]
+    assert notice["kind"] == "construction"
+    assert notice["evidence_url"] is None and len(notice["geometry"]) >= 2
 
 
 def test_regions_and_wudang_same_endpoint_routes(client):
@@ -562,11 +587,23 @@ def test_regions_and_wudang_same_endpoint_routes(client):
     assert client.get("/api/routes", params={"region": "青溪演示区"}).json() == []
     assert client.post("/api/recommendations", json=PREFERENCES).json() == []
     assert regions["武汉东湖"]["has_endpoint_pairs"]
-    assert regions["十堰武当山"] == {"name": "十堰武当山", "demo_only": False, "has_endpoint_pairs": True, "has_catalog_segments": False}
+    wudang = regions["十堰武当山"]
+    assert wudang["has_endpoint_pairs"] and not wudang["has_catalog_segments"]
+    assert wudang["route_count"] == 96 and wudang["max_days"] == {"light": 3, "heavy": 1}
 
     pairs = client.get("/api/endpoint-pairs", params={"region": "十堰武当山"}).json()
     assert len(pairs) == 56
     assert len({pair["start_id"] for pair in pairs}) == 8
+    for end, days in (("golden-gate", 2), ("qiongtai", 3)):
+        start = "nanyan-palace"
+        prefs = dict(PREFERENCES, region="十堰武当山", mode="light", days=days, limit=10)
+        plans = client.post(f"/api/recommendations?start_id={start}&end_id={end}", json=prefs).json()
+        assert len(plans) == 2
+        for plan in plans:
+            assert len(plan["days"]) == days
+            assert all(day["night"] for day in plan["days"][:-1])
+            assert all(first["end"] == second["start"] for first, second in zip(plan["days"], plan["days"][1:]))
+        assert client.post("/api/recommendations", json=dict(prefs, mode="heavy")).json() == []
     assert {
         "start_id": "chaotian", "end_id": "golden-gate",
         "start_name": "朝天宫岔口", "end_name": "金顶入口", "options": 2,
@@ -618,7 +655,10 @@ def test_newly_imported_region_is_available_without_frontend_changes(client, dat
         import_routes(engine, [imported])
     finally:
         engine.dispose()
-    assert {"name": "新导入地区", "demo_only": False, "has_endpoint_pairs": True, "has_catalog_segments": False} in client.get("/api/regions").json()
+    regions = {row["name"]: row for row in client.get("/api/regions").json()}
+    assert regions["新导入地区"]["has_endpoint_pairs"]
+    assert regions["新导入地区"]["route_count"] == 1
+    assert regions["新导入地区"]["max_days"] == {"light": 1, "heavy": 1}
     assert client.get("/api/endpoint-pairs", params={"region": "新导入地区"}).json()[0]["options"] == 1
 
 

@@ -52,7 +52,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @application.middleware("http")
     async def disable_private_caching(request: Request, call_next):
         response = await call_next(request)
-        if request.url.path.startswith(("/api/auth", "/api/itineraries", "/api/route-feedback/review")):
+        if request.url.path.startswith("/api/") and request.url.path != "/api/health":
             response.headers["Cache-Control"] = "no-store"
         return response
 

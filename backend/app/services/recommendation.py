@@ -39,30 +39,42 @@ def recommend(
     endpoints: tuple[str, str] | None = None, catalog_only: bool = False,
     diagnostics: RecommendationDiagnostics | None = None,
     owner_id: str | None = None,
+    all_pairs: bool = False, closed_plans: list[Plan] | None = None,
 ) -> list[Plan]:
     completed = completed_route_ids(session, owner_id)
     reports = road_conditions.published(session, preferences)
     results = []
     routes = RouteRepository(session).list(
         preferences.region, include_catalog=include_catalog and preferences.days == 1,
-        include_geometry=bool(reports), endpoints=endpoints, catalog_only=catalog_only,
+        include_geometry=bool(reports), endpoints=endpoints, catalog_only=catalog_only, all_pairs=all_pairs,
     )
     if diagnostics is not None:
         diagnostics.candidates = len(routes)
+    supported_days: set[int] = set()
     for route in routes:
         conditions = road_conditions.for_route(route, preferences, reports)
         planner = ItineraryPlanner(route, preferences, conditions.blocked)
+        stops = sum(bool(planner.overnight(index)) for index in range(1, len(route.nodes) - 1))
+        supported_days.update(range(route.minimum_days, min(stops + 1, 7) + 1))
+        if preferences.days < route.minimum_days:
+            if diagnostics is not None:
+                diagnostics.multi_day_only += 1
+            continue
         days = planner.plan()
         if days:
             results.append(describe(planner, days, route.id in completed, conditions))
         elif diagnostics is not None:
-            stops = sum(bool(planner.overnight(index)) for index in range(1, len(route.nodes) - 1))
             if stops < preferences.days - 1:
                 diagnostics.insufficient_overnights += 1
-            elif conditions.blocked and ItineraryPlanner(route, preferences).plan():
+            elif conditions.blocked and (blocked_days := ItineraryPlanner(route, preferences).plan()):
                 diagnostics.closed += 1
+                if closed_plans is not None:
+                    closed_plans.append(describe(planner, blocked_days, route.id in completed, conditions))
             else:
                 diagnostics.over_limit += 1
+    if diagnostics is not None:
+        diagnostics.supported_days = sorted(supported_days)
+
     def uncertain(plan: Plan) -> bool:
         return any(day.time_unconfirmed for day in plan.days)
 

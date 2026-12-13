@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from itertools import groupby
+
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
@@ -35,17 +37,17 @@ class RouteRepository:
         query = select(RouteRow).where(RouteRow.id.in_(ids))
         return [route_data(row) for row in self.session.scalars(query)]
 
-    def _catalog_query(self, region, endpoints):
+    def _catalog_query(self, region, endpoints, *, all_pairs=False):
         source = RouteRow.details["source_kind"].as_string()
         query = select(RouteRow).where(source != "demo").order_by(RouteRow.id)
         if region is not None:
             query = query.where(RouteRow.region == region)
         start = RouteRow.details["endpoint_pair"]["start_id"].as_string()
         end = RouteRow.details["endpoint_pair"]["end_id"].as_string()
-        if endpoints is None:
+        if endpoints is None and not all_pairs:
             featured = RouteRow.details["endpoint_pair"]["list_in_region"].as_boolean()
             query = query.where(or_(start.is_(None), featured.is_(True)))
-        else:
+        elif endpoints is not None:
             query = query.where(start == endpoints[0], end == endpoints[1])
         return query
 
@@ -55,9 +57,9 @@ class RouteRepository:
 
     def list(
         self, region: str | None = None, *, include_catalog: bool = True, include_geometry: bool = True,
-        endpoints: tuple[str, str] | None = None, catalog_only: bool = False,
+        endpoints: tuple[str, str] | None = None, catalog_only: bool = False, all_pairs: bool = False,
     ) -> list[Route]:
-        query = self._catalog_query(region, endpoints)
+        query = self._catalog_query(region, endpoints, all_pairs=all_pairs)
         if catalog_only:
             query = query.where(RouteRow.details["is_catalog_segment"].as_boolean().is_(True))
         elif not include_catalog:
@@ -75,6 +77,32 @@ class RouteRepository:
             source != "demo"
         ).group_by(RouteRow.region).order_by(RouteRow.region)
         return [(region, bool(demo), bool(pairs), bool(catalog)) for region, demo, pairs, catalog in self.session.execute(query)]
+
+    def region_coverage(self) -> dict[str, dict]:
+        query = (
+            select(RouteRow.region, RouteRow.id, RouteRow.details["is_catalog_segment"].as_boolean(),
+                   NodeRow.position, OvernightRow.details)
+            .join(NodeRow, NodeRow.route_id == RouteRow.id)
+            .outerjoin(OvernightRow, (OvernightRow.route_id == NodeRow.route_id)
+                       & (OvernightRow.node_position == NodeRow.position))
+            .where(RouteRow.details["source_kind"].as_string() != "demo")
+            .order_by(RouteRow.id, NodeRow.position)
+        )
+        coverage = {}
+        for (region, _, catalog), rows in groupby(self.session.execute(query), key=lambda row: row[:3]):
+            summary = coverage.setdefault(region, {"route_count": 0, "catalog_count": 0,
+                                                   "max_days": {"light": 0, "heavy": 0}})
+            if catalog:
+                summary["catalog_count"] += 1
+                continue
+            summary["route_count"] += 1
+            nodes = list(rows)
+            terminal = nodes[-1].position
+            for mode, kind in (("light", "lodging"), ("heavy", "camp")):
+                stops = {position for _, _, _, position, option in nodes
+                         if 0 < position < terminal and option and option["verified"] and option["kind"] == kind}
+                summary["max_days"][mode] = max(summary["max_days"][mode], min(1 + len(stops), 7))
+        return coverage
 
     def endpoint_pairs(self, region: str) -> list[EndpointPair]:
         field = RouteRow.details["endpoint_pair"]

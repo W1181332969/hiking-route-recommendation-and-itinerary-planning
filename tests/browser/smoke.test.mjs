@@ -55,15 +55,18 @@ test('HTTP demo recovers startup, compares maps, and submits and reviews feedbac
     await page.route('https://api.open-meteo.com/**', (request) => request.abort());
     await page.route('**/api/regions', (request) => request.fulfill({ status: 404, json: { detail: 'Not Found' } }));
     await page.goto(address);
-    await page.getByText('当前地址没有可用的地区接口', { exact: false }).waitFor();
-    await page.unroute('**/api/regions');
-    await page.getByRole('button', { name: '重新加载地区' }).click();
-    await page.getByRole('button', { name: '登录 / 注册' }).click();
+    await page.getByRole('button', { name: '登录后开始规划' }).waitFor();
+    assert.equal(await page.locator('#preferences').isVisible(), false);
+    assert.equal(await page.getByRole('button', { name: '我的行程' }).isVisible(), false);
+    await page.getByRole('button', { name: '登录后开始规划' }).click();
     await page.getByRole('button', { name: '注册新账号' }).click();
     await page.getByLabel('用户名').fill('demo_hiker');
     await page.getByLabel('密码', { exact: true }).fill('browser-hiker-password');
     await page.getByRole('button', { name: '注册并登录' }).click();
     await page.getByText('demo_hiker', { exact: true }).waitFor();
+    await page.getByText('当前地址没有可用的地区接口', { exact: false }).waitFor();
+    await page.unroute('**/api/regions');
+    await page.getByRole('button', { name: '重新加载地区' }).click();
 
     const region = page.getByRole('combobox', { name: '候选区域', exact: true });
     const start = page.getByRole('combobox', { name: '起点', exact: true });
@@ -87,7 +90,7 @@ test('HTTP demo recovers startup, compares maps, and submits and reviews feedbac
     await page.locator('select[name="unit"]').selectOption('km');
     await page.locator('input[name="limit"]').fill('8');
     await page.getByRole('button', { name: '推荐路线' }).click();
-    await page.getByText('仅按里程估算', { exact: false }).first().waitFor();
+    await page.getByText('215 条参与筛选', { exact: false }).waitFor();
     const cards = page.locator('#candidate-cards article');
     assert.doesNotMatch(await page.locator('#candidate-cards').innerText(), /自动提取的步道路段/);
 
@@ -121,12 +124,13 @@ test('HTTP demo recovers startup, compares maps, and submits and reviews feedbac
     await start.press('Enter');
     assert.equal(await start.inputValue(), '南岩登山口');
     assert.equal(await page.locator('[name=start_id]').inputValue(), 'nanyan-trail');
-    assert.equal(await page.locator('input[name="days"]').inputValue(), '1');
+    assert.equal(await page.locator('input[name="days"]').inputValue(), '3');
     await end.fill('金顶');
     await end.press('ArrowDown');
     await end.press('Enter');
     assert.equal(await end.inputValue(), '金顶入口');
     await page.getByRole('button', { name: '推荐路线' }).click();
+    await page.getByText('所选 3 天暂无可用资料', { exact: false }).waitFor();
     await page.locator('#candidate-map .leaflet-overlay-pane path').first().waitFor();
     assert.equal(await page.locator('#candidate-map .leaflet-overlay-pane path').count(), 2);
 
@@ -222,6 +226,14 @@ test('HTTP demo recovers startup, compares maps, and submits and reviews feedbac
       assert.deepEqual(layout[0].slice(2), [true, true]);
     }
 
+    await page.locator('.saved-row').first().getByRole('button', { name: '标记完成' }).click();
+    await page.getByText('已标记完成，之后的推荐', { exact: false }).waitFor();
+    assert.equal(await page.locator('.saved-row').count(), 1);
+    await page.getByRole('button', { name: '已完成（1）', exact: true }).click();
+    await page.locator('.saved-row').first().waitFor();
+    assert.equal(await page.locator('.saved-row').count(), 1);
+    assert.equal(await page.getByRole('button', { name: '标记完成' }).count(), 0);
+
     await page.goto(address + '/review');
     await page.getByText('只有管理员可以审核路况。', { exact: false }).waitFor();
     await page.getByRole('link', { name: '返回徒步规划' }).click();
@@ -233,14 +245,29 @@ test('HTTP demo recovers startup, compares maps, and submits and reviews feedbac
     await page.getByRole('link', { name: '路况审核' }).click();
     await page.getByText('测试路段施工').waitFor();
     await page.getByLabel('核实说明或驳回、撤销原因').fill('已核对公告');
-    await page.getByLabel('核实来源链接').fill('https://example.org/test-notice');
+    assert.equal(await page.getByLabel('核实来源链接（选填）').getAttribute('required'), null);
     const expiry = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' })
       .format(new Date(Date.now() + 86400000));
     await page.getByLabel('有效期截至（含当天）').fill(expiry);
     await page.getByRole('button', { name: '确认审核' }).click();
     await page.getByText('已发布。当前没有反馈。').waitFor();
     await page.locator('#review-access select').selectOption('approved');
-    await page.getByRole('button', { name: '读取反馈' }).click();
+    assert.equal(await page.getByRole('button', { name: '读取反馈' }).count(), 0);
+    await page.getByText('处理记录').waitFor();
+    await page.getByRole('link', { name: '返回徒步规划' }).click();
+    await pick(region, '武汉江夏三山');
+    await pick(start, '八分山东侧步道岔口');
+    await pick(end, '八分山山顶附近步道');
+    await page.getByRole('button', { name: '推荐路线' }).click();
+    await page.locator('#candidate-notices').selectOption('closed', { timeout: 4500 }).catch(async (error) => {
+      throw new Error(await page.locator('#results').innerText(), { cause: error });
+    });
+    const marked = page.locator('article.candidate').filter({ hasText: '已核对公告' }).first();
+    await marked.getByRole('button', { name: '查看封闭位置' }).click();
+    assert.equal(await page.getByRole('button', { name: '保存行程', exact: true }).count(), 0);
+    await page.locator('#route-map path.published-road-notice').first().waitFor();
+    await page.getByRole('link', { name: '路况审核' }).click();
+    await page.locator('#review-access select').selectOption('approved');
     await page.getByText('处理记录').waitFor();
     await page.getByLabel('核实说明或驳回、撤销原因').fill('公告已更正');
     await page.getByRole('button', { name: '确认审核' }).click();
