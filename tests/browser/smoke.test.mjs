@@ -14,7 +14,7 @@ function startServer(database) {
     backend, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python',
   );
   const child = spawn(python, ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', '0'], {
-    cwd: backend, env: { ...process.env, HIKING_DB_PATH: database, HIKING_ADMIN_PASSWORD: 'browser-admin-test-password' },
+    cwd: backend, env: { ...process.env, HIKING_DB_PATH: database, HIKING_ADMIN_PASSWORD: '' },
   });
   const url = new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('本地测试后端未启动')), 25000);
@@ -228,7 +228,7 @@ test('HTTP demo recovers startup, compares maps, and submits and reviews feedbac
     await page.getByRole('button', { name: '退出' }).click();
     await page.getByRole('button', { name: '登录 / 注册' }).click();
     await page.getByLabel('用户名').fill('admin');
-    await page.getByLabel('密码', { exact: true }).fill('browser-admin-test-password');
+    await page.getByLabel('密码', { exact: true }).fill('123456');
     await page.getByRole('button', { name: '登录', exact: true }).click();
     await page.getByRole('link', { name: '路况审核' }).click();
     await page.getByText('测试路段施工').waitFor();

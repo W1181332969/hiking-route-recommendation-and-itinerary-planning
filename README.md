@@ -14,15 +14,9 @@ uv run --locked python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 访客可以查看路线、规划和地图。注册或登录后可以保存自己的行程及提交路况反馈。管理员登录后，顶部会显示「路况审核」入口。
 
-首次启用管理员时，在启动服务的同一个 PowerShell 窗口先执行以下命令。用户名填 `admin`，密码自行设置至少 12 个字符。
+演示账号为 **`admin` / `123456`**。拉取最新版并重启服务后，在首页点「登录 / 注册」，登录后点「路况审核」。本机和服务器 IP 都可以使用。
 
-```powershell
-$admin = Get-Credential -UserName admin -Message '设置徒步规划管理员初始密码'
-$env:HIKING_ADMIN_PASSWORD = $admin.GetNetworkCredential().Password
-Remove-Variable admin
-```
-
-随后按上面的命令启动服务。初次创建的管理员默认用户名为 `admin`，以后用首次设置的密码登录。账户已存在时，该变量不重设密码。旧数据库中归属为空的历史行程在初始化管理员时归入 `admin`，其他账户各自拥有自己的存档。公网部署请通过 HTTPS 登录，可设置 `HIKING_SECURE_COOKIES=1` 来要求浏览器仅通过 HTTPS 发送会话 Cookie。
+服务启动时会应用当前配置的管理员密码。默认密码适用于公开演示库，任何拿到这组账号的人都可以审核。如需自定义，可用 `HIKING_ADMIN_PASSWORD` 设置 12 至 128 个字符的密码，变更后原管理员会话失效。旧数据库中归属为空的历史行程在初始化管理员时归入 `admin`，其他账户各自拥有自己的存档。
 
 ## 演示流程
 

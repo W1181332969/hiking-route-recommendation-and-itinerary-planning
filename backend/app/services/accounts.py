@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.persistence.models import AccountRow, ItineraryRow, LoginSessionRow
 
 ADMIN_USERNAME = "admin"
+DEMO_ADMIN_PASSWORD = "123456"
 SESSION_COOKIE = "hiking_session"
 SESSION_SECONDS = 12 * 60 * 60
 _hash_slots = BoundedSemaphore(2)
@@ -27,11 +28,14 @@ def hash_password(password: str) -> str:
     return salt.hex() + ":" + _derive(password, salt).hex()
 
 
+def _password_matches(password: str, password_hash: str | None) -> bool:
+    salt, expected = password_hash.split(":") if password_hash else ("0" * 32, "0" * 64)
+    return compare_digest(_derive(password, bytes.fromhex(salt)).hex(), expected)
+
+
 def authenticate(session: Session, username: str, password: str) -> AccountRow | None:
     account = session.scalar(select(AccountRow).where(AccountRow.username == username))
-    salt, expected = account.password_hash.split(":") if account else ("0" * 32, "0" * 64)
-    match = compare_digest(_derive(password, bytes.fromhex(salt)).hex(), expected)
-    return account if match else None
+    return account if _password_matches(password, account.password_hash if account else None) else None
 
 
 def register(session: Session, username: str, password: str) -> AccountRow | None:
@@ -44,17 +48,19 @@ def register(session: Session, username: str, password: str) -> AccountRow | Non
 
 
 def bootstrap_admin(engine: Engine, password: str | None) -> None:
-    if not password:
-        return
+    password = password or DEMO_ADMIN_PASSWORD
+    if password != DEMO_ADMIN_PASSWORD and not 12 <= len(password) <= 128:
+        raise ValueError("自定义 HIKING_ADMIN_PASSWORD 须为 12 至 128 字符。")
     with Session(engine) as session, session.begin():
         account = session.scalar(select(AccountRow).where(AccountRow.username == ADMIN_USERNAME))
         if account is None:
-            if not 12 <= len(password) <= 128:
-                raise ValueError("首次创建 admin 时，HIKING_ADMIN_PASSWORD 须为 12 至 128 字符。")
             session.execute(insert(AccountRow).values(
                 id=uuid4().hex, username=ADMIN_USERNAME, password_hash=hash_password(password), role="admin",
             ).on_conflict_do_nothing(index_elements=["username"]))
             account = session.scalar(select(AccountRow).where(AccountRow.username == ADMIN_USERNAME))
+        elif not _password_matches(password, account.password_hash):
+            account.password_hash = hash_password(password)
+            session.execute(delete(LoginSessionRow).where(LoginSessionRow.account_id == account.id))
         session.execute(update(ItineraryRow).where(ItineraryRow.owner_id.is_(None)).values(owner_id=account.id))
 
 

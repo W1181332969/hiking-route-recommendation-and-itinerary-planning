@@ -50,6 +50,23 @@ def test_standalone_api(database):
         assert client.get("/api/routes/missing").status_code == 404
 
 
+def test_deployed_demo_admin_uses_default_password_after_restart(database):
+    address = "http://hiking-demo.test:8000"
+    login = "/api/auth/login"
+    headers = {"Origin": address}
+    with TestClient(create_app(Settings(database, None, ADMIN["password"])), base_url=address) as previous:
+        assert previous.post(login, json=ADMIN, headers=headers).status_code == 200
+        old_cookie = previous.cookies.get("hiking_session")
+
+    with TestClient(create_app(Settings(database, None)), base_url=address) as updated:
+        updated.cookies.set("hiking_session", old_cookie)
+        assert updated.get("/api/auth/me").json() is None
+        updated.cookies.clear()
+        result = updated.post(login, json={"username": "admin", "password": "123456"}, headers=headers)
+        assert result.status_code == 200 and result.json()["role"] == "admin"
+        assert updated.get("/api/route-feedback/review").status_code == 200
+
+
 def test_accounts_isolate_itineraries_and_restrict_review(client, database):
     anonymous = TestClient(client.app)
     alice = TestClient(client.app)
@@ -182,7 +199,7 @@ def test_camp_preview_save_reopen_and_completion(client, database):
         import_routes(engine, [route.model_copy(update={"name": "更新后的青溪岭"})])
     finally:
         engine.dispose()
-    with TestClient(create_app(Settings(database, None))) as reopened:
+    with TestClient(create_app(Settings(database, None, ADMIN["password"]))) as reopened:
         assert reopened.post("/api/auth/login", json=ADMIN).status_code == 200
         assert reopened.get("/api/routes/qingxi").json()["name"] == "更新后的青溪岭"
         assert reopened.get(url).json() == completed
