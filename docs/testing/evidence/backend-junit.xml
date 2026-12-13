@@ -1,0 +1,46 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuites name="pytest tests">
+  <testsuite name="pytest" errors="0" failures="0" skipped="0" tests="41" time="101.301" timestamp="2026-12-13T21:10:25.243417+08:00">
+    <testcase classname="tests.test_backend" name="test_standalone_api" time="2.593" />
+    <testcase classname="tests.test_backend" name="test_deployed_demo_admin_uses_default_password_after_restart" time="9.553" />
+    <testcase classname="tests.test_backend" name="test_accounts_isolate_itineraries_and_restrict_review" time="8.802" />
+    <testcase classname="tests.test_backend" name="test_frontend_reads_new_routes_through_api" time="3.664" />
+    <testcase classname="tests.test_backend" name="test_sourced_single_day_and_limit" time="3.772" />
+    <testcase classname="tests.test_backend" name="test_validates_date_and_camp_choice" time="3.802" />
+    <testcase classname="tests.test_backend" name="test_seven_days_and_overnight_continuity" time="3.452" />
+    <testcase classname="tests.test_backend" name="test_camp_preview_save_reopen_and_completion" time="7.096" />
+    <testcase classname="tests.test_backend" name="test_validates_complete_batch_before_import" time="3.501" />
+    <testcase classname="tests.test_backend" name="test_east_lake_real_two_day_plan_saves_and_reopens" time="4.209" />
+    <testcase classname="tests.test_backend" name="test_liangzi_two_day_route_uses_camping_or_lodging_and_original_limits" time="3.515" />
+    <testcase classname="tests.test_backend" name="test_two_day_closure_is_checked_on_the_day_the_segment_is_walked" time="3.584" />
+    <testcase classname="tests.test_backend" name="test_migration_backfills_weather_and_preserves_old_saved_plan" time="3.746" />
+    <testcase classname="tests.test_backend" name="test_expanded_catalog_three_day_geometry_and_saved_map" time="3.750" />
+    <testcase classname="tests.test_backend" name="test_route_import_rejects_geometry_that_misses_node" time="0.006" />
+    <testcase classname="tests.test_backend" name="test_bulk_catalog_is_single_day_and_curated_candidates_rank_first" time="3.838" />
+    <testcase classname="tests.test_backend" name="test_same_start_and_end_returns_distinct_saveable_tracks" time="3.477" />
+    <testcase classname="tests.test_backend" name="test_jiangxia_endpoint_coverage_and_mapped_alternatives" time="4.081" />
+    <testcase classname="tests.test_backend" name="test_avoidance_removes_shared_edges_and_replaces_saved_trip" time="3.580" />
+    <testcase classname="tests.test_backend" name="test_review_authorization_expiry_and_revocation_control_shared_routes" time="3.607" />
+    <testcase classname="tests.test_backend" name="test_regions_and_wudang_same_endpoint_routes" time="4.475" />
+    <testcase classname="tests.test_backend" name="test_newly_imported_region_is_available_without_frontend_changes" time="3.645" />
+    <testcase classname="tests.test_backend" name="test_elevation_enrichment_keeps_known_ascent_when_one_span_is_unknown" time="0.001" />
+    <testcase classname="tests.test_backend" name="test_list_and_map_batch_are_separate_and_catalog_is_opt_in" time="3.698" />
+    <testcase classname="tests.test_backend" name="test_elevation_catalog_checks_geometry_and_preserves_existing_values" time="3.879" />
+    <testcase classname="tests.test_osm" name="test_osm_discovers_and_joins_ways_in_travel_order" time="0.027" />
+    <testcase classname="tests.test_osm" name="test_network_import_routes_with_reverse_connection" time="0.024" />
+    <testcase classname="tests.test_osm" name="test_bulk_import_filters_private_sidewalk_and_duplicate_geometry" time="0.013" />
+    <testcase classname="tests.test_osm" name="test_alternatives_does_not_count_parallel_sidewalks_as_distinct" time="0.004" />
+    <testcase classname="tests.test_preferences" name="test_preferences_boundaries[days-below-min]" time="0.001" />
+    <testcase classname="tests.test_preferences" name="test_preferences_boundaries[days-min]" time="0.001" />
+    <testcase classname="tests.test_preferences" name="test_preferences_boundaries[days-max]" time="0.001" />
+    <testcase classname="tests.test_preferences" name="test_preferences_boundaries[days-above-max]" time="0.001" />
+    <testcase classname="tests.test_preferences" name="test_preferences_boundaries[km-below-min]" time="0.001" />
+    <testcase classname="tests.test_preferences" name="test_preferences_boundaries[km-min]" time="0.001" />
+    <testcase classname="tests.test_preferences" name="test_preferences_boundaries[km-max]" time="0.000" />
+    <testcase classname="tests.test_preferences" name="test_preferences_boundaries[km-above-max]" time="0.001" />
+    <testcase classname="tests.test_preferences" name="test_preferences_boundaries[hours-below-min]" time="0.000" />
+    <testcase classname="tests.test_preferences" name="test_preferences_boundaries[hours-min]" time="0.000" />
+    <testcase classname="tests.test_preferences" name="test_preferences_boundaries[hours-max]" time="0.000" />
+    <testcase classname="tests.test_preferences" name="test_preferences_boundaries[hours-above-max]" time="0.001" />
+  </testsuite>
+</testsuites>

@@ -208,7 +208,8 @@ test('HTTP demo recovers startup, compares maps, and submits and reviews feedbac
     assert.equal(await sheet.locator('img').evaluate(el => el.naturalWidth), 1600);
     assert.match(await sheet.textContent(), /天气查询失败/);
     await page.goto(address);
-    await page.getByRole('button', { name: '我的行程' }).click();
+    await page.getByText('demo_hiker', { exact: true }).waitFor();
+    await page.getByRole('button', { name: '我的行程', exact: true }).click();
     await page.locator('.saved-row').first().waitFor();
     assert.equal(await page.locator('.saved-row').count(), 2);
     await page.locator('.saved-row strong').first().evaluate(el => { el.textContent = '超长行程名称'.repeat(22); });

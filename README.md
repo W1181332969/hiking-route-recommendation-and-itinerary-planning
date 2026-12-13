@@ -1,5 +1,7 @@
 # 徒步路线推荐与行程规划
 
+[课程项目测试与质量检查](docs/testing/README.md)包含测试用例、需求追溯矩阵、实测结果及复现命令。
+
 网页使用 Python 后端提供路线推荐、逐日规划和行程存档。安装 [uv](https://docs.astral.sh/uv/getting-started/installation/) 后，在项目目录用 PowerShell 运行：
 
 ```powershell
