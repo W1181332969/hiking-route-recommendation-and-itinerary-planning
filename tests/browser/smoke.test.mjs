@@ -31,7 +31,7 @@ function startServer(database) {
   return { child, url };
 }
 
-test('HTTP demo recovers startup, compares maps, and submits and reviews feedback', { timeout: 60000 }, async () => {
+test('HTTP demo recovers startup, compares maps, and submits and reviews feedback', { timeout: 75000 }, async () => {
   const folder = await mkdtemp(join(tmpdir(), 'hiking-smoke-'));
   const { child, url } = startServer(join(folder, 'hiking.sqlite'));
   let browser;
@@ -137,6 +137,32 @@ test('HTTP demo recovers startup, compares maps, and submits and reviews feedbac
     await page.getByRole('button', { name: '修改出行条件', exact: false }).click();
     await page.waitForFunction(() => document.querySelector('#end-id-input')?.value === '金顶入口');
     assert.equal(await start.inputValue(), '南岩登山口');
+
+    await pick(region, '武汉东湖');
+    await pick(start, '白马道绿道接驳点');
+    await pick(end, '东湖之眼附近步道');
+    await page.locator('input[name="days"]').fill('7');
+    await page.locator('select[name="unit"]').selectOption('hours');
+    await page.locator('input[name="limit"]').fill('5');
+    await page.getByRole('button', { name: '推荐路线' }).click();
+    const dayChoices = page.getByRole('group', { name: '可行的行程天数' });
+    await dayChoices.getByRole('button', { name: '2 天 · 3 条', exact: true }).click();
+    assert.equal(await dayChoices.getByRole('button', { name: '2 天 · 3 条', exact: true }).getAttribute('aria-pressed'), 'true');
+    await page.getByRole('button', { name: '查看行程' }).first().click();
+    await page.locator('#trip .tag').filter({ hasText: '2 天' }).waitFor();
+    await page.getByRole('button', { name: '← 返回候选路线' }).click();
+    await dayChoices.getByRole('button', { name: '2 天 · 3 条', exact: true, pressed: true }).waitFor();
+    await page.getByRole('button', { name: '修改出行条件', exact: false }).click();
+    await page.waitForFunction(() => document.querySelector('#end-id-input')?.value === '东湖之眼附近步道');
+    await page.locator('input[name="days"]').fill('3');
+    await page.getByRole('button', { name: '推荐路线' }).click();
+    await page.getByText('找到 3 条候选', { exact: false }).waitFor();
+    assert.equal(await dayChoices.count(), 0);
+
+    await page.getByRole('button', { name: '修改出行条件', exact: false }).click();
+    await page.locator('input[name="days"]').fill('1');
+    await page.locator('select[name="unit"]').selectOption('km');
+    await page.locator('input[name="limit"]').fill('8');
     await start.click();
     await page.getByRole('option', { name: '不限起点' }).click();
     assert.ok(await end.isDisabled());

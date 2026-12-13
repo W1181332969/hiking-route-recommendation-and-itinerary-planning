@@ -18,6 +18,13 @@ def _published_node_catalog() -> dict:
         return json.load(source)
 
 
+def archived_section_nodes(route_id: str, index: int, geometry: list[dict]) -> tuple[int, ...] | None:
+    entry = _published_node_catalog().get(route_id, {}).get(str(index))
+    if entry and len(geometry) >= 2 and entry[0] == geometry_digest(geometry):
+        return tuple(entry[1])
+    return None
+
+
 def edges(nodes: tuple[int, ...]) -> set[Edge]:
     return {(min(first, last), max(first, last)) for first, last in zip(nodes, nodes[1:])}
 

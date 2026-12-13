@@ -26,6 +26,7 @@ def recommend(
     preferences: Preferences, session: Database, account: Account, include_catalog: bool = False,
     start_id: RouteId | None = None, end_id: RouteId | None = None, catalog_only: bool = False,
     explain: bool = False, all_pairs: bool = False, single_day_fallback: bool = False,
+    alternative_days: bool = False,
 ) -> list[Plan] | RecommendationResult:
     endpoints = None
     if start_id is not None or end_id is not None:
@@ -46,6 +47,12 @@ def recommend(
     plans, diagnostics, closed_plans = search(preferences, all_pairs)
     if diagnostics is None:
         return plans
+    if alternative_days and not catalog_only and not plans:
+        groups = recommendation.recommend_other_days(
+            session, preferences, endpoints=endpoints, owner_id=account.id, include_catalog=include_catalog,
+        )
+        return RecommendationResult(plans=plans, diagnostics=diagnostics, closed_plans=closed_plans,
+                                    alternative_day_groups=groups)
     if single_day_fallback and preferences.days > 1 and not plans:
         single_day = preferences.model_copy(update={"days": 1})
         fallback, fallback_diagnostics, closed_single_day = search(single_day, True)

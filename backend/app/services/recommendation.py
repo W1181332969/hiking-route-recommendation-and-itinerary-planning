@@ -1,9 +1,12 @@
+from collections import defaultdict
+from datetime import date
+
 from sqlalchemy.orm import Session
 
 from app.domain.planner import Day, ItineraryPlanner, Preferences
 from app.domain.route import Route
 from app.persistence.repositories import RouteRepository, completed_route_ids
-from app.schemas import Plan, PlanRequest, RecommendationDiagnostics, RouteDisplay
+from app.schemas import Plan, PlanRequest, RecommendationDayGroup, RecommendationDiagnostics, RouteDisplay
 from . import road_conditions
 
 
@@ -46,27 +49,34 @@ def recommend(
     results = []
     routes = RouteRepository(session).list(
         preferences.region, include_catalog=include_catalog and preferences.days == 1,
-        include_geometry=bool(reports), endpoints=endpoints, catalog_only=catalog_only, all_pairs=all_pairs,
+        include_geometry=False, endpoints=endpoints, catalog_only=catalog_only, all_pairs=all_pairs,
     )
     if diagnostics is not None:
         diagnostics.candidates = len(routes)
     supported_days: set[int] = set()
+    eligible = []
     for route in routes:
-        conditions = road_conditions.for_route(route, preferences, reports)
-        planner = ItineraryPlanner(route, preferences, conditions.blocked)
-        stops = sum(bool(planner.overnight(index)) for index in range(1, len(route.nodes) - 1))
+        if diagnostics is None and preferences.days < route.minimum_days:
+            continue
+        stops = _overnight_count(route, preferences)
         supported_days.update(range(route.minimum_days, min(stops + 1, 7) + 1))
         if preferences.days < route.minimum_days:
             if diagnostics is not None:
                 diagnostics.multi_day_only += 1
-            continue
+        elif stops < preferences.days - 1:
+            if diagnostics is not None:
+                diagnostics.insufficient_overnights += 1
+        else:
+            eligible.append(route)
+    tracks = road_conditions.recommendation_tracks(session, eligible) if reports else {}
+    for route in eligible:
+        conditions = road_conditions.for_track(tracks.get(route.id), preferences, reports)
+        planner = ItineraryPlanner(route, preferences, conditions.blocked)
         days = planner.plan()
         if days:
             results.append(describe(planner, days, route.id in completed, conditions))
         elif diagnostics is not None:
-            if stops < preferences.days - 1:
-                diagnostics.insufficient_overnights += 1
-            elif conditions.blocked and (blocked_days := ItineraryPlanner(route, preferences).plan()):
+            if conditions.blocked and (blocked_days := ItineraryPlanner(route, preferences).plan()):
                 diagnostics.closed += 1
                 if closed_plans is not None:
                     closed_plans.append(describe(planner, blocked_days, route.id in completed, conditions))
@@ -75,12 +85,61 @@ def recommend(
     if diagnostics is not None:
         diagnostics.supported_days = sorted(supported_days)
 
+    return _rank(results, endpoints)
+
+
+def _overnight_count(route: Route, preferences: Preferences) -> int:
+    planner = ItineraryPlanner(route, preferences)
+    return sum(bool(planner.overnight(index)) for index in range(1, len(route.nodes) - 1))
+
+
+def _rank(results: list[Plan], endpoints: tuple[str, str] | None) -> list[Plan]:
     def uncertain(plan: Plan) -> bool:
         return any(day.time_unconfirmed for day in plan.days)
 
     if endpoints is not None:
         return sorted(results, key=lambda plan: (uncertain(plan), plan.route.endpoint_pair.order))
     return sorted(results, key=lambda plan: (plan.route.is_catalog_segment, uncertain(plan), plan.score, plan.route_id))
+
+
+def recommend_other_days(
+    session: Session, preferences: Preferences, *, endpoints: tuple[str, str] | None,
+    owner_id: str, include_catalog: bool = False,
+) -> list[RecommendationDayGroup]:
+    maximum = min(7, date.max.toordinal() - preferences.date.toordinal() + 1)
+    options = {days: preferences.model_copy(update={"days": days})
+               for days in range(1, maximum + 1) if days != preferences.days}
+    if not options:
+        return []
+
+    longest = options[max(options)]
+    reports = road_conditions.published(session, longest)
+    completed = completed_route_ids(session, owner_id)
+    routes = RouteRepository(session).list(
+        preferences.region, include_catalog=include_catalog and 1 in options,
+        include_geometry=False, endpoints=endpoints, all_pairs=True,
+    )
+    groups: dict[int, list[Plan]] = defaultdict(list)
+    eligible = {}
+    for route in routes:
+        overnights = _overnight_count(route, preferences)
+        durations = [days for days in range(route.minimum_days, min(overnights + 1, maximum) + 1)
+                     if days in options and (days == 1 or not route.is_catalog_segment)]
+        if durations:
+            eligible[route.id] = durations
+    tracks = {}
+    if reports:
+        tracks = road_conditions.recommendation_tracks(session, [route for route in routes if route.id in eligible])
+    for route in routes:
+        if route.id not in eligible:
+            continue
+        conditions = road_conditions.for_track(tracks.get(route.id), longest, reports)
+        for days in eligible[route.id]:
+            planner = ItineraryPlanner(route, options[days], conditions.blocked)
+            trail = planner.plan()
+            if trail:
+                groups[days].append(describe(planner, trail, route.id in completed, conditions))
+    return [RecommendationDayGroup(days=days, plans=_rank(plans, endpoints)) for days, plans in sorted(groups.items())]
 
 
 def preview(session: Session, request: PlanRequest, owner_id: str | None = None) -> tuple[Route, Plan]:

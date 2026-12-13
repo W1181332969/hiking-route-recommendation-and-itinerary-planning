@@ -139,7 +139,7 @@ function describeRegionDays() {
   const routeCount = region?.route_count ?? 0;
   const catalogueCount = region?.catalog_count ?? 0;
   const count = [routeCount && `收录 ${routeCount} 条规划路线`, catalogueCount && `${catalogueCount} 条步道路段`].filter(Boolean).join('，');
-  const coverage = max === 1 ? '当前徒步方式仅有 1 天资料。查询更长行程时会展示 1 天方案。'
+  const coverage = max === 1 ? '当前徒步方式仅有 1 天资料。其他天数查不到路线时会尝试推荐可行天数。'
     : max > 1 ? `当前徒步方式收录 1 至 ${max} 天路线，具体结果还取决于每日上限和起终点。` : '';
   $('#days-note').textContent = [count && count + '。', coverage].filter(Boolean).join('');
 }
@@ -188,18 +188,29 @@ async function renderCandidates(data, signal) {
     output.innerHTML = `<p class="empty">${esc(error.message)}</p>`;
     return;
   }
-  suggestions = [...results.plans, ...results.closedPlans];
-  const { diagnostics, fallbackFromDays, requestedDiagnostics } = results;
-  const fallback = fallbackFromDays
-    ? `所选 ${fallbackFromDays} 天暂无符合条件的路线，已按 1 天重新查询。日期、起终点和每日上限沿用原设置。`
-    : '';
-  const requestedClosed = requestedDiagnostics?.closed
-    ? `原查询中有 ${requestedDiagnostics.closed} 条多日路线涉及已核实封闭路段。`
-    : '';
+  renderCandidateResults(results, prefs.days, endpoints);
+}
 
-  const allowCatalog = !data.start_id && (prefs.days === 1 || fallback)
-    && regions.get(data.region)?.has_catalog_segments;
-  const switcher = (fallback ? `<p class="callout" role="status">${esc(fallback)}${requestedClosed ? ` <span>${esc(requestedClosed)}</span>` : ''}</p>` : '') + (allowCatalog
+function renderCandidateResults(results, requestedDays, endpoints, switching = false) {
+  closeRouteMap();
+  const { plans, closedPlans, diagnostics, dayGroups } = results;
+  const group = dayGroups.find(({ days }) => days === page.candidateDays)
+    ?? dayGroups.reduce((nearest, candidate) => {
+      if (!nearest || Math.abs(candidate.days - requestedDays) < Math.abs(nearest.days - requestedDays)) return candidate;
+      return nearest;
+    }, null);
+  const visiblePlans = group?.plans ?? plans;
+  const visibleClosed = group ? [] : closedPlans;
+  suggestions = [...visiblePlans, ...visibleClosed];
+  const allowCatalog = !endpoints && (group?.days ?? requestedDays) === 1
+    && regions.get(page.fields.region)?.has_catalog_segments;
+  const switcher = (group ? `
+    <p class="callout" role="status">所选 ${requestedDays} 天暂无符合条件的路线。可以按以下天数查看方案，出发日期、起终点、徒步方式和每日上限沿用原设置。</p>
+    ${diagnostics.closed ? `<p class="hint">原查询中有 ${diagnostics.closed} 条路线涉及已核实的封闭路段。</p>` : ''}
+    <div id="candidate-day-options" class="detail-nav" role="group" aria-label="可行的行程天数">
+      ${dayGroups.map(({ days, plans: options }) => `<button type="button" data-days="${days}"
+        aria-pressed="${days === group.days}">${days} 天 · ${options.length} 条</button>`).join('')}
+    </div>` : '') + (allowCatalog
     ? `<p><button type="button" data-candidates="catalog">${page.catalogOnly ? '返回规划路线' : '浏览步道路段'}</button></p>` : '');
   if (!suggestions.length) {
     const reasons = [
@@ -218,13 +229,13 @@ async function renderCandidates(data, signal) {
   const pair = endpoints ? suggestions[0].route.endpoint_pair : null;
   output.innerHTML = `
     ${switcher}
-    <p class="subtext">${diagnostics.candidates} 条参与筛选 · ${results.plans.length} 条可规划${results.closedPlans.length ? ` · ${results.closedPlans.length} 条因封闭仅供查看` : ''}</p>
+    <p class="subtext">${group ? `${group.days} 天 · ` : `${diagnostics.candidates} 条参与筛选 · `}${visiblePlans.length} 条可规划${visibleClosed.length ? ` · ${visibleClosed.length} 条因封闭仅供查看` : ''}</p>
     ${pair ? `<h2>${esc(pair.start_name)} → ${esc(pair.end_name)}</h2>` : ''}
     <div class="candidate-filters">
       <label>搜索路线<input type="search" id="candidate-search" placeholder="路线名或 OSM 编号"></label>
       ${suggestions.some((plan) => plan.roadNotices.length) ? `<label>路况<select id="candidate-notices">
         <option value="">全部路线</option><option value="marked">有已发布路况</option>
-        ${results.closedPlans.length ? '<option value="closed">已核实封闭</option>' : ''}
+        ${visibleClosed.length ? '<option value="closed">已核实封闭</option>' : ''}
       </select></label>` : ''}
     </div>
     <p id="candidate-count" class="subtext" role="status"></p>
@@ -235,11 +246,19 @@ async function renderCandidates(data, signal) {
     </section>
     <div class="cards" id="candidate-cards"></div>
     <div id="candidate-pages" class="actions" aria-label="候选路线分页"></div>`;
+  $('#candidate-day-options')?.addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-days]');
+    if (!button || button.getAttribute('aria-pressed') === 'true') return;
+    page = { ...page, candidateDays: Number(button.dataset.days) };
+    history.replaceState({ hikingApiPage: page }, '');
+    renderCandidateResults(results, requestedDays, endpoints, true);
+  });
   renderCandidatePage();
-  if (pair && displayedCandidates.length) showCandidateMap(true);
+  if (pair && displayedCandidates.length) showCandidateMap(true, !switching);
+  if (switching) $('[data-days][aria-pressed="true"]')?.focus({ preventScroll: true });
 }
 
-function showCandidateMap(expanded) {
+function showCandidateMap(expanded, scroll = true) {
   closeRouteMap();
   const panel = $('#candidate-map-view');
   const button = $('[data-candidates="map"]');
@@ -248,7 +267,7 @@ function showCandidateMap(expanded) {
   button.setAttribute('aria-expanded', String(expanded));
   if (expanded) {
     void openComparisonMap(displayedCandidates, (index) => viewCandidate(index, 'map'));
-    panel.scrollIntoView({ block: 'nearest' });
+    if (scroll) panel.scrollIntoView({ block: 'nearest' });
   }
 }
 

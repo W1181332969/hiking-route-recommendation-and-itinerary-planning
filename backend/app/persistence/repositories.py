@@ -77,6 +77,19 @@ class RouteRepository:
         return [route_data(row, segments=summaries[row.id])
                 for row in self.session.scalars(query.options(lazyload(RouteRow.segments)))]
 
+    def road_track_rows(self, ids: list[str]):
+        nodes = func.json_extract(SegmentRow.details, "$.osm_node_ids")
+        geometry = case(
+            (func.coalesce(func.json_array_length(nodes), 0) < 2,
+             func.json_extract(SegmentRow.details, "$.geometry")),
+            else_=None,
+        )
+        for offset in range(0, len(ids), 400):
+            query = select(SegmentRow.route_id, SegmentRow.position, nodes, geometry).where(
+                SegmentRow.route_id.in_(ids[offset:offset + 400])
+            ).order_by(SegmentRow.route_id, SegmentRow.position)
+            yield from self.session.execute(query)
+
     def region_summaries(self) -> list[tuple[str, bool, bool, bool]]:
         source = RouteRow.details["source_kind"].as_string()
         start = RouteRow.details["endpoint_pair"]["start_id"].as_string()

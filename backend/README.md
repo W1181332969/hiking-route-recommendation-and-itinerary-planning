@@ -133,7 +133,7 @@ uv run --locked --extra osm --extra elevation python -m scripts.build_route_expa
 uv run --locked --extra osm python -m scripts.build_multiday_expansion --output data/raw --snapshot 2026-12-12T21:21:21Z
 ```
 
-推荐 API 启用 `explain=true&single_day_fallback=true` 后，多日查询没有可规划结果时会按原出发日期、方式、起终点和每日上限查询 1 天，并返回 `fallback_from_days` 与原查询诊断。
+推荐 API 启用 `explain=true&alternative_days=true` 后，仅在原查询没有可规划路线时返回 `alternative_day_groups`。各组沿用原出发日期、起终点、徒步方式和每日上限，单独检查过夜点与所选日期的已核实路况。原有 `single_day_fallback=true` 选项仍可用于只查询单日备选的调用方。
 
 `json` 导入命令也支持这种压缩包。新增区域可复用清单格式。
 

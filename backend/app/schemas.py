@@ -69,12 +69,18 @@ class RecommendationDiagnostics(BaseModel):
     supported_days: list[int] = Field(default_factory=list)
 
 
+class RecommendationDayGroup(BaseModel):
+    days: int
+    plans: list[Plan]
+
+
 class RecommendationResult(BaseModel):
     plans: list[Plan]
     diagnostics: RecommendationDiagnostics
     closed_plans: list[Plan] = Field(default_factory=list)
     fallback_from_days: int | None = None
     requested_diagnostics: RecommendationDiagnostics | None = None
+    alternative_day_groups: list[RecommendationDayGroup] = Field(default_factory=list)
 
 
 class EndpointAvailability(BaseModel):

@@ -753,3 +753,53 @@ def test_multi_day_fallback_preserves_constraints_and_real_route_data(client):
     assert all(plan["total_distance_meters"] <= 3000 for plan in supported["plans"])
     restricted = client.post("/api/recommendations", params=options, json=dict(preferences, limit=0.5)).json()
     assert restricted["fallback_from_days"] == 7 and restricted["plans"] == []
+
+
+def test_other_days_are_only_suggested_for_an_empty_query(client):
+    options = {
+        "explain": True, "alternative_days": True,
+        "start_id": "baima-greenway", "end_id": "east-lake-eye",
+    }
+    preferences = dict(PREFERENCES, region="武汉东湖", mode="light", days=7, limit=5, unit="hours")
+    result = client.post("/api/recommendations", params=options, json=preferences).json()
+    assert result["plans"] == []
+    groups = result["alternative_day_groups"]
+    assert [group["days"] for group in groups] == [1, 2, 3]
+    for group in groups:
+        assert group["plans"]
+        for plan in group["plans"]:
+            assert plan["preferences"] == {**preferences, "days": group["days"], "novice": True}
+            assert len(plan["days"]) == group["days"]
+            assert all(day["estimated_minutes"] <= 300 for day in plan["days"])
+            assert plan["route"]["endpoint_pair"]["start_id"] == options["start_id"]
+            assert plan["route"]["endpoint_pair"]["end_id"] == options["end_id"]
+
+    exact = client.post("/api/recommendations", params=options, json=dict(preferences, days=2)).json()
+    assert exact["plans"] == groups[1]["plans"]
+    assert exact["alternative_day_groups"] == []
+
+    strict = client.post("/api/recommendations", params=options, json=dict(preferences, limit=0.5)).json()
+    assert strict["plans"] == strict["alternative_day_groups"] == []
+
+
+def test_other_days_are_recommended_when_the_daily_limit_excludes_the_requested_days(client):
+    options = {
+        "explain": True, "alternative_days": True,
+        "start_id": "botanical", "end_id": "chu-gate",
+    }
+    preferences = dict(PREFERENCES, region="武汉东湖", mode="light", days=2, limit=3)
+    result = client.post("/api/recommendations", params=options, json=preferences).json()
+    assert 2 in result["diagnostics"]["supported_days"]
+    assert not result["plans"]
+    single_day = next(group for group in result["alternative_day_groups"] if group["days"] == 1)
+    assert len(single_day["plans"]) >= 2
+    assert all(plan["total_distance_meters"] <= 3000 for plan in single_day["plans"])
+
+
+    single_day_options = {**options, "end_id": "forest-south"}
+    single_day_request = dict(preferences, days=1, limit=5)
+    too_long = client.post("/api/recommendations", params=single_day_options, json=single_day_request).json()
+    assert not too_long["plans"]
+    groups = too_long["alternative_day_groups"]
+    assert [group["days"] for group in groups] == [2, 3]
+    assert all(day["distance_meters"] <= 5000 for group in groups for plan in group["plans"] for day in plan["days"])

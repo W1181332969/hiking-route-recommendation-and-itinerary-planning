@@ -83,14 +83,14 @@ export async function recommendRoutes(preferences, signal, endpoints, catalogOnl
   }
   if (explain) {
     params.set('explain', 'true');
-    if (preferences.days > 1) params.set('single_day_fallback', 'true');
+    if (!catalogOnly) params.set('alternative_days', 'true');
     if (!endpoints && !catalogOnly && preferences.days === 1) params.set('all_pairs', 'true');
   }
   const path = params.size ? '/recommendations?' + params : '/recommendations';
   const result = await request(path, { method: 'POST', body: preferences, signal });
   return explain ? {
     plans: result.plans.map(planView), diagnostics: result.diagnostics,
-    fallbackFromDays: result.fallback_from_days, requestedDiagnostics: result.requested_diagnostics,
+    dayGroups: (result.alternative_day_groups ?? []).map(({ days, plans }) => ({ days, plans: plans.map(planView) })),
     closedPlans: (result.closed_plans ?? []).map((plan) => ({ ...planView(plan), closed: true })),
   } : result.map(planView);
 }
