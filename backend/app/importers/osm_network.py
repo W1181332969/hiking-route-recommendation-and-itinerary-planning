@@ -66,35 +66,38 @@ class WalkingNetwork:
         self.neighbors: dict[int, list[Edge]] = defaultdict(list)
 
     def path(
-        self, start: int, target: int, *, cost: Callable[[int, Edge], float] | None = None
+        self, start: int, target: int, *, cost: Callable[[int, Edge], float] | None = None,
+        heuristic: Callable[[int], float] | None = None
     ) -> list[Edge]:
         if start not in self.points or target not in self.points:
             raise ValueError(f"OSM 规划节点 {start} 或 {target} 未出现在所选范围的步行路网中。")
         costs = {start: 0.0}
         previous: dict[int, tuple[int, Edge]] = {}
-        queue = [(0.0, start)]
+        queue = [(0.0, 0.0, start)]
         while queue:
-            current_cost, node = heappop(queue)
+            _, current_cost, node = heappop(queue)
+            if current_cost != costs[node]:
+                continue
             if node == target:
                 steps = []
                 while node != start:
                     node, edge = previous[node]
                     steps.append(edge)
                 return steps[::-1]
-            if current_cost != costs[node]:
-                continue
             for edge in self.neighbors[node]:
                 new_cost = current_cost + (cost(node, edge) if cost else edge.weight)
                 if edge.target not in costs or new_cost < costs[edge.target]:
                     costs[edge.target] = new_cost
                     previous[edge.target] = (node, edge)
-                    heappush(queue, (new_cost, edge.target))
+                    priority = new_cost + (heuristic(edge.target) if heuristic else 0)
+                    heappush(queue, (priority, new_cost, edge.target))
         raise ValueError(f"OSM 规划节点 {start} 和 {target} 之间没有连通的步行路径。")
 
 
 def _read_network(
     path: Path, bounds: tuple[float, float, float, float], *, strict: bool = False,
-    allowed_ways: frozenset[int] = frozenset(),
+    allowed_ways: frozenset[int] = frozenset(), lower_traffic: bool = False,
+    reviewed_connectors: frozenset[int] = frozenset(),
 ) -> WalkingNetwork:
     south, west, north, east = bounds
     network = WalkingNetwork()
@@ -120,6 +123,17 @@ def _read_network(
             if tags.get("motorroad") == "yes" or tags.get("foot") in restricted:
                 return
             if access in restricted and tags.get("foot") not in explicit_foot:
+                return
+            if lower_traffic and way.id not in reviewed_connectors and (
+                road in {"motorway", "trunk", "primary", "secondary", "tertiary",
+                         "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link"}
+                and (road not in {"secondary", "tertiary"} or (
+                    tags.get("foot") not in explicit_foot and
+                    tags.get("sidewalk") not in {"yes", "both", "left", "right"}
+                ))
+                or road == "service" and tags.get("service") in {"parking_aisle", "driveway", "drive-through"}
+                and tags.get("foot") not in explicit_foot
+            ):
                 return
             if not _is_walkable_candidate(tags) and road not in {"secondary", "tertiary"}:
                 return

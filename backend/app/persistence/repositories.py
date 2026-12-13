@@ -1,15 +1,17 @@
 from __future__ import annotations
 
+from collections import defaultdict
 from itertools import groupby
+from json import loads
 
 from sqlalchemy import case, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, lazyload
 
 from app.domain.route import EndpointPair, Route
 from .models import ItineraryRow, NodeRow, OvernightRow, RouteRow, SegmentRow
 
 
-def route_data(row: RouteRow, *, include_geometry: bool = True) -> Route:
+def route_data(row: RouteRow, *, segments: list[dict] | None = None) -> Route:
     return Route.model_validate({
         **row.details,
         "id": row.id,
@@ -18,10 +20,7 @@ def route_data(row: RouteRow, *, include_geometry: bool = True) -> Route:
             {**node.details, "overnight": [option.details for option in node.overnight]}
             for node in row.nodes
         ],
-        "segments": [
-            segment.details if include_geometry else {**segment.details, "geometry": [], "osm_node_ids": []}
-            for segment in row.segments
-        ],
+        "segments": segments if segments is not None else [segment.details for segment in row.segments],
     })
 
 
@@ -64,7 +63,19 @@ class RouteRepository:
             query = query.where(RouteRow.details["is_catalog_segment"].as_boolean().is_(True))
         elif not include_catalog:
             query = query.where(RouteRow.details["is_catalog_segment"].as_boolean().is_not(True))
-        return [route_data(row, include_geometry=include_geometry) for row in self.session.scalars(query)]
+        if include_geometry:
+            return [route_data(row) for row in self.session.scalars(query)]
+        matching = query.with_only_columns(RouteRow.id).order_by(None).subquery()
+        segment_rows = self.session.execute(
+            select(SegmentRow.route_id, func.json_remove(SegmentRow.details, "$.geometry", "$.osm_node_ids"))
+            .join(matching, SegmentRow.route_id == matching.c.id)
+            .order_by(SegmentRow.route_id, SegmentRow.position)
+        )
+        summaries = defaultdict(list)
+        for route_id, details in segment_rows:
+            summaries[route_id].append(loads(details))
+        return [route_data(row, segments=summaries[row.id])
+                for row in self.session.scalars(query.options(lazyload(RouteRow.segments)))]
 
     def region_summaries(self) -> list[tuple[str, bool, bool, bool]]:
         source = RouteRow.details["source_kind"].as_string()
@@ -113,18 +124,29 @@ class RouteRepository:
         )
         return [EndpointPair.model_validate(record) for record in self.session.scalars(query)]
 
-    def put(self, route: Route, *, only_missing: bool = False) -> bool:
+    def add_missing(self, routes: list[Route]) -> int:
+        existing = set(self.session.scalars(select(RouteRow.id)))
+        added = 0
+        for route in routes:
+            if route.id in existing:
+                continue
+            self._write(route, RouteRow(id=route.id))
+            added += 1
+        return added
+
+    def put(self, route: Route) -> bool:
         row = self.session.get(RouteRow, route.id)
         if row is None:
             row = RouteRow(id=route.id)
-            self.session.add(row)
-        elif only_missing:
-            return False
         else:
             row.nodes.clear()
             row.segments.clear()
             self.session.flush()
+        self._write(route, row)
+        return True
 
+    def _write(self, route: Route, row: RouteRow) -> None:
+        self.session.add(row)
         row.region = route.region
         row.details = route.model_dump(mode="json", exclude={"id", "region", "nodes", "segments"})
         row.nodes = [
@@ -138,7 +160,6 @@ class RouteRepository:
             SegmentRow(position=index, details=segment.model_dump(mode="json"))
             for index, segment in enumerate(route.segments)
         ]
-        return True
 
 
 def completed_route_ids(session: Session, owner_id: str | None) -> set[str]:

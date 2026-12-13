@@ -113,6 +113,20 @@ uv run --locked --extra osm --extra elevation python -m scripts.build_elevation_
 ```
 
 估时时保留各段已知爬升，可靠的公开用时作为对应路段的参考。缺少爬升及可靠用时的日程标明依据，按时间搜索时排在有充分估算依据的方案之后，并提示是否符合时间上限仍待核对。DEM 估算受栅格分辨率和地形影响。
+## 扩充区域起终点和备选路线
+
+`data/expansion/` 记录东湖、武当山、江夏三山及梁子湖北岸的地标接驳节点和范围。`data/seeds/expanded_*.json.gz` 使用湖北 OpenStreetMap 2026-12-12 21:21 UTC 快照。其中的 OSM 节点坐标按包共享，导入后还原为现有路线格式，保留原路线和已存行程。每条新增组合保留路线涉及的 OSM way 链接，使用 Copernicus DEM 估算累计爬升。
+
+生成备选时避开 OSM 已标为禁行、私人、室内或有条件通行的路段，优先连通可走的步道和接驳道路。以几何重叠检查去掉平行便道或很短的绕行，每组有向起终点尝试收录最多 6 条单日路网方案。部分起终点只有一条连续路径，有些则属于不同的步行路网，无法生成可选方案。多日新增包使用南岩乌鸦岭、金顶附近和林语未来村此前已核对的过夜接驳点，把可衔接的步道按日组合。OSM 连通性和 DEM 估算均需结合当天通行信息使用。
+
+按现有命令下载湖北 PBF 和覆盖清单范围的 Copernicus DEM GeoTIFF 后，可以重新生成单个区域的数据包。
+
+```sh
+uv run --locked --extra osm --extra elevation python -m scripts.build_route_expansion data/raw/hubei-latest.osm.pbf data/expansion/east.json data/raw/expanded_east.json.gz --dem data/raw/east_lake.tif --pack-size 225
+```
+
+`json` 导入命令也支持这种压缩包。新增区域可复用清单格式。
+
 
 ## 页面使用的接口
 

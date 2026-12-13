@@ -1,0 +1,125 @@
+{
+  "region": "十堰武当山",
+  "bounds": [
+    32.38,
+    110.982,
+    32.47,
+    111.065
+  ],
+  "surface": "武当山景区步道与步行接驳道路",
+  "weather_point": {
+    "latitude": 32.4004249,
+    "longitude": 111.0046758,
+    "timezone": "Asia/Shanghai"
+  },
+  "hubs": [
+    {
+      "id": "nanyan-trail",
+      "name": "南岩登山口",
+      "osm_node_id": 1398387518
+    },
+    {
+      "id": "nanyan-palace",
+      "name": "南岩宫步道口",
+      "osm_node_id": 8550490913
+    },
+    {
+      "id": "langmei",
+      "name": "榔梅祠旁步道",
+      "osm_node_id": 1423240456
+    },
+    {
+      "id": "huanglong",
+      "name": "黄龙洞",
+      "osm_node_id": 8550490847
+    },
+    {
+      "id": "chaotian",
+      "name": "朝天宫岔口",
+      "osm_node_id": 1484595062
+    },
+    {
+      "id": "golden-gate",
+      "name": "金顶入口",
+      "osm_node_id": 8550484511
+    },
+    {
+      "id": "qiongtai",
+      "name": "琼台登山口",
+      "osm_node_id": 8550490677
+    },
+    {
+      "id": "qiongtai-shuttle",
+      "name": "琼台客运站旁",
+      "osm_node_id": 12169313262
+    },
+    {
+      "id": "wulong-palace",
+      "name": "五龙宫步道接驳点",
+      "osm_node_id": 1483879795
+    },
+    {
+      "id": "wulong-ridge",
+      "name": "五龙顶步道",
+      "osm_node_id": 1484574391
+    },
+    {
+      "id": "nanyan-shuttle",
+      "name": "南岩乌鸦岭车站附近步道",
+      "osm_node_id": 4941897861
+    },
+    {
+      "id": "zixiao",
+      "name": "紫霄宫站旁步行接驳点",
+      "osm_node_id": 1483854553
+    },
+    {
+      "id": "zixiao-hall",
+      "name": "紫霄殿附近步道",
+      "osm_node_id": 8550489559
+    },
+    {
+      "id": "feisheng",
+      "name": "飞升崖步道",
+      "osm_node_id": 8550490912
+    },
+    {
+      "id": "yinxian",
+      "name": "隐仙岩步道",
+      "osm_node_id": 8550490930
+    },
+    {
+      "id": "qiongtai-temple",
+      "name": "琼台中观附近步道",
+      "osm_node_id": 8550490682
+    },
+    {
+      "id": "taizipo",
+      "name": "太子坡换乘中心附近步道",
+      "osm_node_id": 1398388430
+    },
+    {
+      "id": "xiaoyao",
+      "name": "逍遥谷站附近步道",
+      "osm_node_id": 1483854568
+    }
+  ],
+  "reviewed_connector_way_ids": [
+    126048285,
+    135078856,
+    135080123,
+    135080145,
+    135158669,
+    635856112,
+    635856139,
+    734226269,
+    920937503,
+    920937506,
+    920937507,
+    920937531,
+    920937535,
+    920937539,
+    1314771103
+  ],
+  "min_distance_meters": 200
+}

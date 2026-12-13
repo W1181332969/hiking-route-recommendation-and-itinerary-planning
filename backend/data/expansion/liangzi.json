@@ -1,0 +1,72 @@
+{
+  "region": "武汉江夏梁子湖",
+  "bounds": [
+    30.235,
+    114.356,
+    30.318,
+    114.482
+  ],
+  "surface": "梁子湖北岸村道、湖畔步道与景点接驳道路",
+  "weather_point": {
+    "latitude": 30.2755,
+    "longitude": 114.4122,
+    "timezone": "Asia/Shanghai"
+  },
+  "hubs": [
+    {
+      "id": "liangzi-lijiadian",
+      "name": "李家店路方向村道岔口",
+      "osm_node_id": 5575694685
+    },
+    {
+      "id": "liangzi-linyu",
+      "name": "林语未来村过夜接驳点",
+      "osm_node_id": 5575959419
+    },
+    {
+      "id": "liangzi-muchang",
+      "name": "梁子湖拾光牧场北侧接驳点",
+      "osm_node_id": 10914014407
+    },
+    {
+      "id": "liangzi-liyun",
+      "name": "李家店路林语未来村方向岔口",
+      "osm_node_id": 5573220595
+    },
+    {
+      "id": "liangzi-gulong",
+      "name": "古龙山庄附近步道",
+      "osm_node_id": 10902400566
+    },
+    {
+      "id": "liangzi-taohua",
+      "name": "桃花谷附近步道",
+      "osm_node_id": 10901354364
+    },
+    {
+      "id": "liangzi-yingyuan",
+      "name": "樱园春晓附近步道",
+      "osm_node_id": 10901354341
+    },
+    {
+      "id": "liangzi-hetang",
+      "name": "荷塘月色附近步道",
+      "osm_node_id": 10901354672
+    },
+    {
+      "id": "liangzi-resort",
+      "name": "梁子湖风景区附近步道",
+      "osm_node_id": 10005600418
+    }
+  ],
+  "reviewed_connector_way_ids": [
+    582871822,
+    583174103,
+    583174104,
+    583220732,
+    1092514311,
+    1174537358,
+    1174537371
+  ],
+  "min_distance_meters": 200
+}

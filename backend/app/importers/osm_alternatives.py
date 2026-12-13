@@ -22,6 +22,7 @@ class Selection(RouteData):
     weather_point: WeatherPoint | None = None
     hubs: list[Hub] = Field(min_length=2, max_length=20)
     allowed_way_ids: list[int] = Field(default_factory=list)
+    reviewed_connector_way_ids: list[int] = Field(default_factory=list)
     source_references: list[HttpUrl] = Field(default_factory=list)
     surface: Text = "OSM 连通步行路网"
     featured_pairs: list[tuple[RouteId, RouteId]] = Field(default_factory=list)

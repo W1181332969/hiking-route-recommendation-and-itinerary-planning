@@ -433,8 +433,12 @@ function describeEndpoints() {
   const status = $('#endpoint-note');
   if (pair) {
     status.textContent = `该方向收录 ${pair.options} 条方案，查询时按天数、过夜条件和每日上限筛选。`;
+  } else if (start.value) {
+    const destinations = availablePairs.filter((item) => item.start_id === start.value).length;
+    status.textContent = `这个起点有 ${destinations} 个可达终点，请选一个查看备选。`;
   } else {
-    status.textContent = start.value ? '请选择终点。' : '可指定起终点，也可搜索整个区域的路线。';
+    const starts = new Set(availablePairs.map((item) => item.start_id)).size;
+    status.textContent = `区域收录 ${starts} 个起点、${availablePairs.length} 组有方向的起终点组合。也可按整个区域搜索。`;
   }
 }
 

@@ -15,4 +15,8 @@ def import_routes(engine: Engine, routes: list[Route], *, only_missing: bool = F
     # All changes roll back together if any route fails to write.
     with Session(engine) as session, session.begin():
         repository = RouteRepository(session)
-        return sum(repository.put(route, only_missing=only_missing) for route in routes)
+        if only_missing:
+            # Make the existence check and batch insert atomic for simultaneous service startups.
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            return repository.add_missing(routes)
+        return sum(repository.put(route) for route in routes)

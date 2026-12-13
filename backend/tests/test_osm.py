@@ -104,3 +104,22 @@ def test_alternatives_does_not_count_parallel_sidewalks_as_distinct():
     different = {(5, 10): 500, (8, 14): 550}
     assert not distinct(parallel, original)
     assert distinct(different, original)
+
+
+def test_expanded_route_pack_preserves_indexed_geometry():
+    from app.config import BACKEND_DIR
+    from app.importers.curated import load_curated
+    from app.services.track_sections import indexed_track
+
+    pack = BACKEND_DIR / "data/seeds/expanded_wudang.json.gz"
+    routes = load_curated(pack)
+    assert len({route.id for route in routes}) == len(routes)
+    selection = [route for route in routes if route.endpoint_pair.start_id == "zixiao"
+                 and route.endpoint_pair.end_id == "golden-gate"]
+    assert len(selection) >= 2
+    signatures = {indexed_track(route).version for route in selection}
+    assert len(signatures) == len(selection)
+    for route in selection:
+        segment = route.segments[0]
+        assert len(segment.osm_node_ids) == len(set(segment.osm_node_ids))
+        assert segment.ascent_meters is not None
