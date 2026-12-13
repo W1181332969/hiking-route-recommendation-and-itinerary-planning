@@ -57,8 +57,24 @@ test('HTTP demo recovers startup, compares maps, and submits and reviews feedbac
     await page.unroute('**/api/regions');
     await page.getByRole('button', { name: '重新加载地区' }).click();
 
-    const region = page.locator('select[name="region"]');
-    await region.selectOption('武汉东湖');
+    const region = page.getByRole('combobox', { name: '候选区域', exact: true });
+    const start = page.getByRole('combobox', { name: '起点', exact: true });
+    const end = page.getByRole('combobox', { name: '终点', exact: true });
+    async function pick(control, name) {
+      await control.fill(name);
+      await page.getByRole('option', { name, exact: true }).click();
+      assert.equal(await control.inputValue(), name);
+    }
+    await page.getByRole('button', { name: '展开或收起候选区域' }).click();
+    await page.getByRole('option', { name: '武汉东湖' }).click();
+    await start.waitFor();
+    assert.equal(await page.locator('.place select:visible').count(), 0);
+    assert.equal(await page.locator('.place input:visible').count(), 3);
+    assert.ok(await end.isDisabled());
+    await region.fill('不存在的区域');
+    await page.getByText('未找到匹配项，请换个关键词').waitFor();
+    await region.press('Escape');
+    assert.equal(await region.inputValue(), '武汉东湖');
     await page.locator('input[name="days"]').fill('1');
     await page.locator('select[name="unit"]').selectOption('km');
     await page.locator('input[name="limit"]').fill('8');
@@ -89,27 +105,33 @@ test('HTTP demo recovers startup, compares maps, and submits and reviews feedbac
     await page.getByRole('button', { name: '浏览步道路段' }).waitFor();
 
     await page.getByRole('button', { name: '修改出行条件', exact: false }).click();
-    await page.getByPlaceholder('搜索候选区域').fill('武当');
-    await page.locator('#region-id-matches button').click();
+    await region.fill('武当');
+    await page.getByRole('option', { name: '十堰武当山' }).click();
     assert.equal(await region.inputValue(), '十堰武当山');
-    const start = page.getByLabel('起点', { exact: true });
-    const end = page.getByLabel('终点', { exact: true });
     await page.locator('input[name="days"]').fill('3');
-    await page.getByPlaceholder('搜索起点').fill('南岩登山');
-    await page.getByPlaceholder('搜索起点').press('Enter');
-    assert.equal(await start.inputValue(), 'nanyan-trail');
+    await start.fill('南岩登山');
+    await start.press('Enter');
+    assert.equal(await start.inputValue(), '南岩登山口');
+    assert.equal(await page.locator('[name=start_id]').inputValue(), 'nanyan-trail');
     assert.equal(await page.locator('input[name="days"]').inputValue(), '1');
-    await page.getByPlaceholder('搜索终点').fill('金顶');
-    await page.locator('#end-id-matches button').first().click();
-    assert.equal(await end.inputValue(), 'golden-gate');
+    await end.fill('金顶');
+    await end.press('ArrowDown');
+    await end.press('Enter');
+    assert.equal(await end.inputValue(), '金顶入口');
     await page.getByRole('button', { name: '推荐路线' }).click();
     await page.locator('#candidate-map .leaflet-overlay-pane path').first().waitFor();
     assert.equal(await page.locator('#candidate-map .leaflet-overlay-pane path').count(), 2);
 
     await page.getByRole('button', { name: '修改出行条件', exact: false }).click();
-    await region.selectOption('武汉江夏三山');
-    await start.selectOption('bafen-east');
-    await end.selectOption('bafen-ridge');
+    await page.waitForFunction(() => document.querySelector('#end-id-input')?.value === '金顶入口');
+    assert.equal(await start.inputValue(), '南岩登山口');
+    await start.click();
+    await page.getByRole('option', { name: '不限起点' }).click();
+    assert.ok(await end.isDisabled());
+    assert.equal(await end.inputValue(), '');
+    await pick(region, '武汉江夏三山');
+    await pick(start, '八分山东侧步道岔口');
+    await pick(end, '八分山山顶附近步道');
     await page.getByRole('button', { name: '推荐路线' }).click();
     await page.getByText('找到 3 条候选', { exact: false }).waitFor();
     await page.getByRole('button', { name: '查看行程' }).first().click();
@@ -151,7 +173,7 @@ test('HTTP demo recovers startup, compares maps, and submits and reviews feedbac
     await page.locator('#history').getByText(/备选 1/).waitFor();
 
     await page.getByRole('button', { name: '徒步行程规划', exact: false }).click();
-    await region.selectOption('武汉东湖');
+    await pick(region, '武汉东湖');
     await page.locator('input[name="days"]').fill('2');
     await page.locator('select[name="unit"]').selectOption('km');
     await page.locator('input[name="limit"]').fill('8');
@@ -161,7 +183,7 @@ test('HTTP demo recovers startup, compares maps, and submits and reviews feedbac
     await page.getByText('首晚安排在', { exact: false }).waitFor();
 
     await page.getByRole('button', { name: '徒步行程规划', exact: false }).click();
-    await region.selectOption('武汉江夏梁子湖');
+    await pick(region, '武汉江夏梁子湖');
     await page.locator('[name="mode"][value="heavy"]').check();
     await page.locator('input[name="days"]').fill('2');
     await page.getByRole('button', { name: '推荐路线' }).click();

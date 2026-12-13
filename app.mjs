@@ -149,78 +149,144 @@ function updateLimitMax() {
   form.elements.limit.max = form.elements.unit.value === 'hours' ? '24' : '100';
 }
 
-// Keep the native select as the only submitted value. Typing alone must not
-// silently change a region or invalidate an already selected destination.
+// Only the underlying select submits an ID. The visible input holds the label or a search term.
 function addPlaceSearch(place) {
   const select = place.querySelector('select');
-  const label = place.querySelector('label').textContent;
-  const search = document.createElement('input');
-  search.type = 'search';
-  search.autocomplete = 'off';
-  search.placeholder = '搜索' + label;
-  search.setAttribute('aria-label', search.placeholder);
-  const results = document.createElement('div');
-  results.id = select.id + '-matches';
-  results.className = 'matches';
-  search.setAttribute('aria-controls', results.id);
+  const label = place.querySelector('label');
   const slot = document.createElement('div');
   slot.className = 'search-slot';
-  slot.append(search, results);
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.id = select.id + '-input';
+  input.autocomplete = 'off';
+  input.spellcheck = false;
+  input.setAttribute('role', 'combobox');
+  input.setAttribute('aria-autocomplete', 'list');
+  input.setAttribute('aria-describedby', select.getAttribute('aria-describedby'));
+  label.htmlFor = input.id;
+  select.hidden = true;
+  select.required = false;
+
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'place-toggle';
+  toggle.tabIndex = -1;
+  toggle.setAttribute('aria-label', '展开或收起' + label.textContent);
+  const list = document.createElement('div');
+  list.id = select.id + '-matches';
+  list.className = 'matches';
+  list.setAttribute('role', 'listbox');
+  list.setAttribute('aria-label', label.textContent);
+  input.setAttribute('aria-controls', list.id);
+  toggle.setAttribute('aria-controls', list.id);
+  slot.append(input, toggle, list);
   place.insertBefore(slot, select);
 
-  function clear() {
-    search.value = '';
-    search.disabled = select.disabled;
-    results.replaceChildren();
-    results.hidden = true;
-    search.setCustomValidity('');
+  let active;
+  function expand(open) {
+    list.hidden = !open;
+    input.setAttribute('aria-expanded', String(open));
+    toggle.setAttribute('aria-expanded', String(open));
+    input.removeAttribute('aria-activedescendant');
+    active = null;
   }
-  function filter() {
-    const query = search.value.trim().toLowerCase();
-    if (!query) return clear();
-    results.replaceChildren();
-    results.hidden = false;
+  function restore() {
+    expand(false);
+    input.disabled = toggle.disabled = select.disabled;
+    input.required = select.name !== 'start_id';
+    input.value = select.value ? select.selectedOptions[0].text : '';
+    input.placeholder = select.value ? '搜索' + label.textContent : select.options[0]?.text ?? '';
+    input.setCustomValidity('');
+  }
+  function commit(option) {
+    const changed = select.value !== option.value;
+    select.value = option.value;
+    restore();
+    if (changed) select.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  function render(query = '') {
+    const keyword = query.trim().toLowerCase();
+    const fragment = document.createDocumentFragment();
     for (const option of select.options) {
-      if (!option.value || !option.text.toLowerCase().includes(query)) continue;
-      const match = document.createElement('button');
-      match.type = 'button';
-      match.textContent = option.text;
-      match.onclick = () => {
-        select.value = option.value;
-        clear();
-        select.dispatchEvent(new Event('change', { bubbles: true }));
-        select.focus({ preventScroll: true });
-      };
-      results.append(match);
+      if (!option.value && input.required) continue;
+      if (!option.text.toLowerCase().includes(keyword)) continue;
+      const row = document.createElement('div');
+      row.id = list.id + '-' + option.index;
+      row.setAttribute('role', 'option');
+      row.setAttribute('aria-selected', String(option.selected));
+      row.textContent = option.text;
+      row.onclick = () => commit(option);
+      fragment.append(row);
     }
-    if (!results.childElementCount) results.textContent = '未找到匹配项，请更换关键词';
-    search.setCustomValidity('请点选搜索结果，或清空搜索词。');
+    list.replaceChildren(fragment);
+    if (!list.childElementCount) list.textContent = '未找到匹配项，请换个关键词';
+    expand(true);
+    const box = input.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const above = box.top - (viewport?.offsetTop ?? 0);
+    const below = (viewport?.height ?? window.innerHeight) - above - box.height;
+    list.classList.toggle('above', below < list.offsetHeight + 8 && above > below);
+    list.scrollTop = 0;
   }
-  search.addEventListener('input', filter);
-  select.addEventListener('focus', clear);
-  search.addEventListener('focus', () => { if (search.value) filter(); });
-  slot.addEventListener('focusout', (event) => {
-    if (!slot.contains(event.relatedTarget)) results.hidden = true;
+  function open() {
+    render();
+    input.select();
+  }
+  input.addEventListener('focus', open);
+  input.addEventListener('click', () => {
+    if (list.hidden) open();
+    else if (!input.validity.customError) input.select();
   });
-  results.addEventListener('mousedown', (event) => { if (event.target.closest('button')) event.preventDefault(); });
-  slot.addEventListener('keydown', (event) => {
+  input.addEventListener('input', () => {
+    render(input.value);
+    input.setCustomValidity('请从下拉列表中选择' + label.textContent);
+  });
+  input.addEventListener('blur', () => {
+    if (input.validity.customError && input.value.trim()) {
+      const exact = Array.from(select.options).find(o => o.text === input.value.trim());
+      if (exact) return commit(exact);
+      expand(false);
+    } else restore();
+  });
+  // Keep focus on the input while the user selects a row or clicks the arrow.
+  slot.addEventListener('mousedown', event => {
+    if (event.target !== input) event.preventDefault();
+  });
+  toggle.addEventListener('click', () => {
+    if (!list.hidden) return restore();
+    input.focus();
+    if (list.hidden) open();
+  });
+  input.addEventListener('keydown', event => {
     if (event.isComposing) return;
-    if (event.key === 'Escape') { clear(); search.focus(); }
-    if (event.key === 'Enter' && event.target === search) {
+    if (event.key === 'Escape') {
       event.preventDefault();
-      if (results.childElementCount === 1) results.firstElementChild.click();
-      else results.firstElementChild?.focus();
-    }
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      restore();
+    } else if (event.key === 'Enter' && !list.hidden) {
       event.preventDefault();
+      const selected = active ?? (list.childElementCount === 1 ? list.firstElementChild : null);
+      if (selected) selected.click();
+      else if (!input.validity.customError) restore();
+      else input.reportValidity();
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (list.hidden) render();
       const down = event.key === 'ArrowDown';
-      if (event.target === search) (down ? results.firstElementChild : results.lastElementChild)?.focus();
-      else ((down ? event.target.nextElementSibling : event.target.previousElementSibling) ?? search).focus();
+      active?.classList.remove('highlight');
+      active = down ? active?.nextElementSibling ?? list.firstElementChild
+        : active?.previousElementSibling ?? list.lastElementChild;
+      if (!active) return;
+      active.classList.add('highlight');
+      input.setAttribute('aria-activedescendant', active.id);
+      active.scrollIntoView({ block: 'nearest' });
     }
   });
-  select.addEventListener('change', clear);
-  new MutationObserver(clear).observe(select, { attributes: true, attributeFilter: ['disabled'], childList: true });
-  clear();
+  select.addEventListener('change', restore);
+  select.addEventListener('restore', restore);
+  new MutationObserver(restore).observe(select, {
+    attributes: true, attributeFilter: ['disabled'], childList: true, subtree: true,
+  });
+  restore();
 }
 
 document.querySelectorAll('.place').forEach(addPlaceSearch);
@@ -235,7 +301,6 @@ function chooseDestination(preferred) {
   const end = form.elements.end_id;
   fillOptions(end, [['', '请选择终点'], ...options.map((pair) => [pair.end_id, pair.end_name])], preferred);
   end.disabled = !options.length;
-  end.required = Boolean(options.length);
   describeEndpoints();
 }
 
@@ -267,7 +332,6 @@ async function syncEndpoints(startId, endId) {
   const end = form.elements.end_id;
   $('#endpoint-options').hidden = !supported;
   start.disabled = end.disabled = true;
-  end.required = false;
   availablePairs = [];
   fillOptions(start, [['', '不限起点']]);
   fillOptions(end, [['', '请先选择起点']]);
@@ -307,6 +371,7 @@ function restoreSettings(fields) {
   }
   updateLimitMax();
   showDateError('');
+  form.elements.region.dispatchEvent(new Event('restore'));
   void syncEndpoints(fields.start_id, fields.end_id);
 }
 
