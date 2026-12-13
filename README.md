@@ -61,4 +61,4 @@ uv run --locked python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 - 四张区域简图位于 `maps/`，由 [Geofabrik 湖北公开数据](https://download.geofabrik.de/asia/china/hubei.html) 中的道路、水系、林地与地名按 Web Mercator 投影绘制。数据快照为 2026-12-12 UTC，© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，ODbL。在线详细底图由浏览器按视口请求，不用于离线打包。简图仅供定位，不能用于导航。
 - [Open-Meteo](https://open-meteo.com/en/docs) 提供区域参考点当前天气模型估算与最长 16 天逐日预报。以出行日匹配预报，不能用今天的天气替代远期预报。可在「天气与风险」中手动更新。极端天气和地灾需另查官方预警。
 - 保存后从任意详情标签点「打印／另存为 PDF」。采用保存时的全程轨迹，结合导出时可用的天气和装备建议。建议使用 A4 纵向，关闭浏览器自带的页眉页脚。内容较长时会自动分页。
-- 存档由服务器 SQLite 文件保存，默认路径为 `backend/var/hiking.sqlite3`，可通过 `HIKING_DB_PATH` 指定。所有访问同一实例的访客共用行程和完成状态。更新时应保留原数据库，避免上传本地测试存档或填写个人信息。
+- 存档由服务器 SQLite 文件保存，默认路径为 `backend/var/hiking.sqlite3`，可通过 `HIKING_DB_PATH` 指定。行程和完成状态按账号隔离，同一账号从其他浏览器登录后可以继续使用。更新时应保留原数据库，避免上传本地测试存档或填写个人信息。
