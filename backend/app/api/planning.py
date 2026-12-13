@@ -25,7 +25,7 @@ def endpoint_pairs(region: str, session: Database) -> list[EndpointAvailability]
 def recommend(
     preferences: Preferences, session: Database, account: Account, include_catalog: bool = False,
     start_id: RouteId | None = None, end_id: RouteId | None = None, catalog_only: bool = False,
-    explain: bool = False, all_pairs: bool = False,
+    explain: bool = False, all_pairs: bool = False, single_day_fallback: bool = False,
 ) -> list[Plan] | RecommendationResult:
     endpoints = None
     if start_id is not None or end_id is not None:
@@ -34,13 +34,26 @@ def recommend(
         endpoints = (start_id, end_id)
     if catalog_only and (endpoints or preferences.days != 1):
         raise HTTPException(422, "步道路段浏览仅支持单日，且不能指定起终点。")
-    diagnostics = RecommendationDiagnostics() if explain else None
-    closed_plans: list[Plan] = []
-    plans = recommendation.recommend(
-        session, preferences, include_catalog=include_catalog, endpoints=endpoints, catalog_only=catalog_only,
-        diagnostics=diagnostics, owner_id=account.id, all_pairs=all_pairs, closed_plans=closed_plans,
-    )
-    return RecommendationResult(plans=plans, diagnostics=diagnostics, closed_plans=closed_plans) if diagnostics is not None else plans
+    def search(query: Preferences, include_all_pairs: bool):
+        diagnostics = RecommendationDiagnostics() if explain else None
+        closed_plans: list[Plan] = []
+        plans = recommendation.recommend(
+            session, query, include_catalog=include_catalog, endpoints=endpoints, catalog_only=catalog_only,
+            diagnostics=diagnostics, owner_id=account.id, all_pairs=include_all_pairs, closed_plans=closed_plans,
+        )
+        return plans, diagnostics, closed_plans
+
+    plans, diagnostics, closed_plans = search(preferences, all_pairs)
+    if diagnostics is None:
+        return plans
+    if single_day_fallback and preferences.days > 1 and not plans:
+        single_day = preferences.model_copy(update={"days": 1})
+        fallback, fallback_diagnostics, closed_single_day = search(single_day, True)
+        return RecommendationResult(
+            plans=fallback, diagnostics=fallback_diagnostics, closed_plans=closed_single_day,
+            fallback_from_days=preferences.days, requested_diagnostics=diagnostics,
+        )
+    return RecommendationResult(plans=plans, diagnostics=diagnostics, closed_plans=closed_plans)
 
 
 @router.post("/plans/preview")

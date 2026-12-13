@@ -130,7 +130,7 @@ test('HTTP demo recovers startup, compares maps, and submits and reviews feedbac
     await end.press('Enter');
     assert.equal(await end.inputValue(), '金顶入口');
     await page.getByRole('button', { name: '推荐路线' }).click();
-    await page.getByText('所选 3 天暂无可用资料', { exact: false }).waitFor();
+    await page.getByText('所选 3 天暂无符合条件的路线', { exact: false }).waitFor();
     await page.locator('#candidate-map .leaflet-overlay-pane path').first().waitFor();
     assert.ok(await page.locator('#candidate-map .leaflet-overlay-pane path').count() >= 2);
 

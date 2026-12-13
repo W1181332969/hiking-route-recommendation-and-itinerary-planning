@@ -20,8 +20,20 @@ def load_curated(path: Path) -> list[Route]:
     points = {node: {"latitude": latitude, "longitude": longitude} for node, latitude, longitude in pack["points"]}
     if len(points) != len(pack["points"]):
         raise ValueError("压缩路线包包含重复的 OSM 节点。")
+    tracks = [
+        ([node for node, _ in track], [{"latitude": lat, "longitude": lon} for _, (lat, lon) in track])
+        for track in pack.get("tracks", [])
+    ]
     for route in pack["routes"]:
         for segment in route["segments"]:
+            if "track_ref" in segment:
+                reference = segment.pop("track_ref")
+                if type(reference) is not int or not 0 <= reference < len(tracks):
+                    raise ValueError("压缩路线包包含无效的轨迹引用。")
+                segment["osm_node_ids"], segment["geometry"] = tracks[reference]
+                continue
+            if "geometry" in segment:
+                continue
             try:
                 segment["geometry"] = [points[node] for node in segment["osm_node_ids"]]
             except KeyError as error:

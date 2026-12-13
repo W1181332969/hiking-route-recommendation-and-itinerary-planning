@@ -73,6 +73,8 @@ class RecommendationResult(BaseModel):
     plans: list[Plan]
     diagnostics: RecommendationDiagnostics
     closed_plans: list[Plan] = Field(default_factory=list)
+    fallback_from_days: int | None = None
+    requested_diagnostics: RecommendationDiagnostics | None = None
 
 
 class EndpointAvailability(BaseModel):

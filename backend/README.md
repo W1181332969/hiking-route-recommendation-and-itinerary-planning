@@ -125,6 +125,16 @@ uv run --locked --extra osm --extra elevation python -m scripts.build_elevation_
 uv run --locked --extra osm --extra elevation python -m scripts.build_route_expansion data/raw/hubei-latest.osm.pbf data/expansion/east.json data/raw/expanded_east.json.gz --dem data/raw/east_lake.tif --pack-size 225
 ```
 
+用同一份 PBF 针对备选不足三条的起终点加强搜索时，在生成命令中加 `--fill-sparse`。生成的追加包应命名为 `expanded_sparse_*.json.gz`。
+
+两日及三日方案只拼接两端实际连通的 OSM 轨迹，须在有来源的已核实过夜节点衔接。按起终点和行程天数比较几何差异，已有三条方案的组合跳过补充。原始路线会优先保留。可按下列命令重新构建。
+
+```sh
+uv run --locked --extra osm python -m scripts.build_multiday_expansion --output data/raw --snapshot 2026-12-12T21:21:21Z
+```
+
+推荐 API 启用 `explain=true&single_day_fallback=true` 后，多日查询没有可规划结果时会按原出发日期、方式、起终点和每日上限查询 1 天，并返回 `fallback_from_days` 与原查询诊断。
+
 `json` 导入命令也支持这种压缩包。新增区域可复用清单格式。
 
 

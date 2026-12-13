@@ -26,7 +26,7 @@ def path_nodes(start, path):
     return [start, *(edge.target for edge in path)]
 
 
-def expanded_options(network, start, end, existing, heuristic=None):
+def expanded_options(network, start, end, existing, heuristic=None, *, target=MAX_OPTIONS, cells=None):
     def unique(footprint):
         return all(substantial_difference(footprint, old) and substantial_difference(old, footprint)
                    for old in accepted)
@@ -49,13 +49,24 @@ def expanded_options(network, start, end, existing, heuristic=None):
         if distance(current) <= maximum and unique(footprint):
             extra.append(current)
             accepted.append(footprint)
-            if len(accepted) >= MAX_OPTIONS:
+            if len(accepted) >= target:
                 break
         choices = []
         seen_paths = set()
-        for penalty in (0.7, 1.8, 4.0):
+        occupied = {
+            (lat + i, lon + j)
+            for footprint in accepted
+            for lat, lon in footprint
+            for i in (-1, 0, 1) for j in (-1, 0, 1)
+        } if cells else set()
+        profiles = [(0.7, 0), (1.8, 0), (4.0, 0)]
+        if cells:
+            profiles.extend([(0.4, 0.85), (0.7, 2), (1.5, 4)])
+        for penalty, overlap_penalty in profiles:
             def cost(node, edge):
-                return edge.weight * (1 + penalty * penalties[min(node, edge.target), max(node, edge.target)])
+                traversed = penalties[min(node, edge.target), max(node, edge.target)]
+                nearby = overlap_penalty and cells[edge.target] in occupied
+                return edge.weight * (1 + penalty * traversed + overlap_penalty * nearby)
 
             path = network.path(start, end, cost=cost, heuristic=heuristic)
             nodes = tuple(path_nodes(start, path))
@@ -88,13 +99,16 @@ def footprints(routes):
     return known
 
 
-def expand(path: Path, selection: Selection, existing: list[Route]) -> list[Route]:
+def expand(path: Path, selection: Selection, existing: list[Route], *, fill_sparse: bool = False) -> list[Route]:
     network = _read_network(path, selection.bounds, strict=True, lower_traffic=True,
                             reviewed_connectors=frozenset(selection.reviewed_connector_way_ids))
     missing = [hub.name for hub in selection.hubs if hub.osm_node_id not in network.points]
     if missing:
         raise ValueError("步行路网中缺少点位：" + "、".join(missing))
-    known = footprints(route for route in existing if route.region == selection.region)
+    known = footprints(route for route in existing if route.region == selection.region and route.minimum_days == 1)
+    target = 3 if fill_sparse else MAX_OPTIONS
+    cells = {node: (int(point.latitude * 2500), int(point.longitude * 2100))
+             for node, point in network.points.items()} if fill_sparse else None
 
     @cache
     def straight_line(target: int, node: int) -> float:
@@ -105,10 +119,10 @@ def expand(path: Path, selection: Selection, existing: list[Route]) -> list[Rout
         for start, end in ((first, last), (last, first)):
             pair = (start.id, end.id)
             indexed = known[selection.region, *pair]
-            if len(indexed) >= MAX_OPTIONS:
+            if len(indexed) >= target:
                 continue
             paths = expanded_options(network, start.osm_node_id, end.osm_node_id, [item[1] for item in indexed],
-                                     partial(straight_line, end.osm_node_id))
+                                     partial(straight_line, end.osm_node_id), target=target, cells=cells)
             first_order = max((item[0] for item in indexed), default=0) + 1
             for order, track in enumerate(sorted(paths, key=distance), first_order):
                 if distance(track) < selection.min_distance_meters:

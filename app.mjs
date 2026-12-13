@@ -174,16 +174,8 @@ async function renderCandidates(data, signal) {
     novice: data.experience === 'novice', limit: Number(data.limit), unit: data.unit,
   };
   let results;
-  let fallback = '';
   try {
     results = await recommendRoutes(prefs, signal, endpoints, page.catalogOnly, true);
-    if (signal.aborted) return;
-    const availableDays = results.diagnostics.supported_days ?? [];
-    if (!results.plans.length && !results.closedPlans.length && prefs.days > 1 && !availableDays.includes(prefs.days) && availableDays.includes(1)) {
-      const days = availableDays.length ? availableDays.join('、') + ' 天' : '暂无已收录方案';
-      fallback = `所选 ${prefs.days} 天暂无可用资料（当前收录：${days}）。下方按 1 天查询，日期、起终点和每日上限沿用原设置。`;
-      results = await recommendRoutes({ ...prefs, days: 1 }, signal, endpoints, page.catalogOnly, true);
-    }
     if (signal.aborted) return;
   } catch (error) {
     if (signal.aborted) return;
@@ -191,10 +183,17 @@ async function renderCandidates(data, signal) {
     return;
   }
   suggestions = [...results.plans, ...results.closedPlans];
-  const { diagnostics } = results;
+  const { diagnostics, fallbackFromDays, requestedDiagnostics } = results;
+  const fallback = fallbackFromDays
+    ? `所选 ${fallbackFromDays} 天暂无符合条件的路线，已按 1 天重新查询。日期、起终点和每日上限沿用原设置。`
+    : '';
+  const requestedClosed = requestedDiagnostics?.closed
+    ? `原查询中有 ${requestedDiagnostics.closed} 条多日路线涉及已核实封闭路段。`
+    : '';
+
   const allowCatalog = !data.start_id && (prefs.days === 1 || fallback)
     && regions.get(data.region)?.has_catalog_segments;
-  const switcher = (fallback ? `<p class="callout" role="status">${esc(fallback)}</p>` : '') + (allowCatalog
+  const switcher = (fallback ? `<p class="callout" role="status">${esc(fallback)}${requestedClosed ? ` <span>${esc(requestedClosed)}</span>` : ''}</p>` : '') + (allowCatalog
     ? `<p><button type="button" data-candidates="catalog">${page.catalogOnly ? '返回规划路线' : '浏览步道路段'}</button></p>` : '');
   if (!suggestions.length) {
     const reasons = [
@@ -206,8 +205,7 @@ async function renderCandidates(data, signal) {
       ? `没有符合条件的路线。检查了 ${diagnostics.candidates} 条候选。`
       : '当前区域或这组起终点暂无候选路线。';
     output.innerHTML = switcher + `<p class="empty">${summary}</p>`
-      + (reasons.length ? `<ul class="subtext">${reasons.map((reason) => `<li>${reason}</li>`).join('')}</ul>` : '')
-      + (prefs.days > 1 && !fallback ? '<p><button type="button" data-candidates="single">用同样条件查看 1 天方案</button></p>' : '');
+      + (reasons.length ? `<ul class="subtext">${reasons.map((reason) => `<li>${reason}</li>`).join('')}</ul>` : '');
     return;
   }
   candidatePage = 0;
@@ -845,9 +843,7 @@ output.addEventListener('click', (event) => {
     viewCandidate(Number(button.dataset.route), button.dataset.view);
     return;
   }
-  if (button.dataset.candidates === 'single') {
-    navigate({ screen: 'candidates', fields: { ...page.fields, days: '1' } });
-  } else if (button.dataset.candidates === 'catalog') {
+  if (button.dataset.candidates === 'catalog') {
     closeRouteMap();
     screenRequest?.abort();
     screenRequest = new AbortController();
@@ -957,6 +953,7 @@ archive.addEventListener('click', (event) => {
 });
 window.addEventListener('popstate', (event) => showPage(event.state?.hikingApiPage ?? { screen: 'settings' }));
 async function initialize() {
+  const openingPage = page;
   const region = form.elements.region;
   const submit = form.querySelector('button[type="submit"]');
   const retry = $('#retry-regions');
@@ -977,6 +974,10 @@ async function initialize() {
     regions = new Map(result.map((item) => [item.name, item]));
     fillOptions(region, result.map((item) => [item.name, regionLabel(item)]));
     region.disabled = submit.disabled = false;
+    if (page !== openingPage) {
+      if (page.screen === 'settings') restoreSettings(page.fields ?? {});
+      return;
+    }
     if (window.history.state?.hikingApiPage) showPage(window.history.state.hikingApiPage);
     else {
       const priorSubmission = new URLSearchParams(window.location.search);
