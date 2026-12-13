@@ -1,14 +1,21 @@
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
 from itertools import groupby
-from json import loads
+from threading import Lock
+from weakref import WeakKeyDictionary
 
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import and_, case, func, or_, select, text
 from sqlalchemy.orm import Session, lazyload
 
 from app.domain.route import EndpointPair, Route
-from .models import ItineraryRow, NodeRow, OvernightRow, RouteRow, SegmentRow
+from .models import ItineraryRow, NodeRow, OvernightRow, RouteRow, SegmentRow, SegmentSearchRow
+
+
+_planning_cache = WeakKeyDictionary()
+_planning_lock = Lock()
+_cache_size = 8
+_revision_query = text("SELECT revision FROM route_catalog_revision WHERE id = 1")
 
 
 def route_data(row: RouteRow, *, segments: list[dict] | None = None) -> Route:
@@ -67,27 +74,59 @@ class RouteRepository:
             return [route_data(row) for row in self.session.scalars(query)]
         matching = query.with_only_columns(RouteRow.id).order_by(None).subquery()
         segment_rows = self.session.execute(
-            select(SegmentRow.route_id, func.json_remove(SegmentRow.details, "$.geometry", "$.osm_node_ids"))
-            .join(matching, SegmentRow.route_id == matching.c.id)
-            .order_by(SegmentRow.route_id, SegmentRow.position)
+            select(SegmentSearchRow.route_id, SegmentSearchRow.metrics)
+            .join(matching, SegmentSearchRow.route_id == matching.c.id)
+            .order_by(SegmentSearchRow.route_id, SegmentSearchRow.position)
         )
         summaries = defaultdict(list)
         for route_id, details in segment_rows:
-            summaries[route_id].append(loads(details))
+            summaries[route_id].append(details)
         return [route_data(row, segments=summaries[row.id])
                 for row in self.session.scalars(query.options(lazyload(RouteRow.segments)))]
 
+    def planning_routes(
+        self, region: str, *, include_catalog: bool = False, catalog_only: bool = False,
+        endpoints: tuple[str, str] | None = None, all_pairs: bool = False,
+    ) -> list[Route]:
+        if endpoints is not None:
+            return self.list(region, include_geometry=False, include_catalog=include_catalog,
+                             endpoints=endpoints, catalog_only=catalog_only, all_pairs=all_pairs)
+        # Load the compact region once, even if a request checks both the original and fallback dates.
+        with _planning_lock:
+            cache = _planning_cache.setdefault(self.session.get_bind(), OrderedDict())
+            revision = self.session.scalar(_revision_query)
+            cached = cache.get(region)
+            if cached is None or cached[0] != revision:
+                routes = self.list(region, include_geometry=False, all_pairs=True)
+                if self.session.scalar(_revision_query) == revision:
+                    cache[region] = (revision, routes)
+                    if len(cache) > _cache_size:
+                        cache.popitem(last=False)
+            else:
+                routes = cached[1]
+                cache.move_to_end(region)
+        result = []
+        for route in routes:
+            pair = route.endpoint_pair
+            if catalog_only:
+                if not route.is_catalog_segment:
+                    continue
+            elif route.is_catalog_segment and not include_catalog:
+                continue
+            if not all_pairs and pair is not None and not pair.list_in_region:
+                continue
+            result.append(route)
+        return result
+
     def road_track_rows(self, ids: list[str]):
-        nodes = func.json_extract(SegmentRow.details, "$.osm_node_ids")
-        geometry = case(
-            (func.coalesce(func.json_array_length(nodes), 0) < 2,
-             func.json_extract(SegmentRow.details, "$.geometry")),
-            else_=None,
-        )
         for offset in range(0, len(ids), 400):
-            query = select(SegmentRow.route_id, SegmentRow.position, nodes, geometry).where(
-                SegmentRow.route_id.in_(ids[offset:offset + 400])
-            ).order_by(SegmentRow.route_id, SegmentRow.position)
+            shadow = SegmentSearchRow
+            query = select(shadow.route_id, shadow.position, shadow.osm_nodes, case(
+                (shadow.osm_nodes.is_(None), func.json_extract(SegmentRow.details, "$.geometry")),
+                else_=None,
+            )).join(SegmentRow, and_(shadow.route_id == SegmentRow.route_id, shadow.position == SegmentRow.position)).where(
+                shadow.route_id.in_(ids[offset:offset + 400])
+            ).order_by(shadow.route_id, shadow.position)
             yield from self.session.execute(query)
 
     def region_summaries(self) -> list[tuple[str, bool, bool, bool]]:

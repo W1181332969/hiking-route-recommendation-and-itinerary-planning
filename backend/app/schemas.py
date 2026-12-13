@@ -24,7 +24,7 @@ class PlanRequest(Input):
     camp_changes: list[CampChange] = Field(default_factory=list, max_length=50)
 
 
-class RouteDisplay(BaseModel):
+class RouteCandidateDisplay(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: RouteId
     name: str
@@ -32,9 +32,12 @@ class RouteDisplay(BaseModel):
     source_kind: Literal["demo", "published", "osm"]
     is_catalog_segment: bool = False
     endpoint_pair: EndpointPair | None = None
+    weather_point: WeatherPoint | None
+
+
+class RouteDisplay(RouteCandidateDisplay):
     source_url: HttpUrl | None
     landmarks: list[str]
-    weather_point: WeatherPoint | None
     demo_forecast: list[WeatherDay]
 
     class Node(BaseModel):
@@ -58,6 +61,19 @@ class Plan(BaseModel):
     completed_before: bool
     score: float
     road_notices: list["RoadNotice"] = Field(default_factory=list)
+    closed: bool = False
+
+
+class PlanCandidate(BaseModel):
+    route: RouteCandidateDisplay
+    total_distance_meters: int
+    ascent_meters: int | None
+    peak_minutes: int
+    estimate_bases: list[str]
+    time_limit_unconfirmed: bool
+    completed_before: bool
+    score: float = Field(exclude=True)
+    notice_ids: list[str]
 
 
 class RecommendationDiagnostics(BaseModel):
@@ -71,13 +87,14 @@ class RecommendationDiagnostics(BaseModel):
 
 class RecommendationDayGroup(BaseModel):
     days: int
-    plans: list[Plan]
+    plans: list[Plan | PlanCandidate]
 
 
 class RecommendationResult(BaseModel):
-    plans: list[Plan]
+    plans: list[Plan | PlanCandidate]
     diagnostics: RecommendationDiagnostics
-    closed_plans: list[Plan] = Field(default_factory=list)
+    closed_plans: list[Plan | PlanCandidate] = Field(default_factory=list)
+    notice_catalog: dict[str, "RoadNotice"] | None = None
     fallback_from_days: int | None = None
     requested_diagnostics: RecommendationDiagnostics | None = None
     alternative_day_groups: list[RecommendationDayGroup] = Field(default_factory=list)

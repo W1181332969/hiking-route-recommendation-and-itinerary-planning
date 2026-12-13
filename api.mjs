@@ -1,4 +1,4 @@
-async function request(path, { method = 'GET', body, signal, notFoundMessage } = {}) {
+async function request(path, { method = 'GET', body, signal, notFoundMessage, timeout = 8000 } = {}) {
   const controller = new AbortController();
   const cancel = () => controller.abort();
   if (signal?.aborted) cancel();
@@ -8,7 +8,7 @@ async function request(path, { method = 'GET', body, signal, notFoundMessage } =
   const timer = setTimeout(() => {
     timedOut = true;
     cancel();
-  }, 8000);
+  }, timeout);
   try {
     const response = await fetch('/api' + path, {
       method,
@@ -62,11 +62,32 @@ export function planView(plan) {
     });
   }
   return {
-    route, preferences: plan.preferences, trail, km: plan.total_distance_meters / 1000,
+    closed: plan.closed ?? false, route, preferences: plan.preferences, trail, km: plan.total_distance_meters / 1000,
     roadNotices: plan.road_notices ?? [],
     ascent: plan.estimated_without_full_ascent ? null : trail.reduce((total, day) => total + day.ascent, 0),
     maxMinutes: plan.peak_minutes, completed: plan.completed_before, timeLimitUnconfirmed: plan.time_limit_unconfirmed,
   };
+}
+
+
+function candidateView(candidate, preferences, notices, closed = false) {
+  if (Array.isArray(candidate.days)) return { ...planView(candidate), closed };
+  return {
+    compact: true, closed, preferences,
+    route: { ...candidate.route, sourceKind: candidate.route.source_kind, weatherPoint: candidate.route.weather_point },
+    trail: candidate.estimate_bases.map(estimateBasis => ({ estimateBasis })),
+    km: candidate.total_distance_meters / 1000, ascent: candidate.ascent_meters,
+    maxMinutes: candidate.peak_minutes, completed: candidate.completed_before,
+    timeLimitUnconfirmed: candidate.time_limit_unconfirmed,
+    roadNotices: candidate.notice_ids.map(id => notices[id]).filter(Boolean),
+  };
+}
+
+export async function getCandidatePlan(candidate, signal) {
+  const data = await request('/plans/preview?include_closed=true', {
+    method: 'POST', body: { route_id: candidate.route.id, preferences: candidate.preferences }, signal,
+  });
+  return planView(data);
 }
 
 const savedView = (entry) => ({ ...entry, plan: planView(entry.plan) });
@@ -83,16 +104,22 @@ export async function recommendRoutes(preferences, signal, endpoints, catalogOnl
   }
   if (explain) {
     params.set('explain', 'true');
+    params.set('compact', 'true');
     if (!catalogOnly) params.set('alternative_days', 'true');
     if (!endpoints && !catalogOnly && preferences.days === 1) params.set('all_pairs', 'true');
   }
   const path = params.size ? '/recommendations?' + params : '/recommendations';
-  const result = await request(path, { method: 'POST', body: preferences, signal });
-  return explain ? {
-    plans: result.plans.map(planView), diagnostics: result.diagnostics,
-    dayGroups: (result.alternative_day_groups ?? []).map(({ days, plans }) => ({ days, plans: plans.map(planView) })),
-    closedPlans: (result.closed_plans ?? []).map((plan) => ({ ...planView(plan), closed: true })),
-  } : result.map(planView);
+  const result = await request(path, { method: 'POST', body: preferences, signal, timeout: explain ? 15000 : 8000 });
+  if (!explain) return result.map(planView);
+  const notices = result.notice_catalog ?? {};
+  return {
+    plans: result.plans.map(plan => candidateView(plan, preferences, notices)),
+    diagnostics: result.diagnostics,
+    dayGroups: (result.alternative_day_groups ?? []).map(({ days, plans }) => ({
+      days, plans: plans.map(plan => candidateView(plan, { ...preferences, days }, notices)),
+    })),
+    closedPlans: (result.closed_plans ?? []).map(plan => candidateView(plan, preferences, notices, true)),
+  };
 }
 
 export async function loadRegions() {

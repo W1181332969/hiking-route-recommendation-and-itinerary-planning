@@ -41,7 +41,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application = FastAPI(title="徒步路线推荐与行程规划", version="0.1.0", lifespan=lifespan)
     application.state.secure_cookies = settings.secure_cookies
     application.state.auth_attempts = auth.AuthAttempts()
-    application.add_middleware(GZipMiddleware, minimum_size=1024)
+    application.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=4)
 
     @application.exception_handler(RequestValidationError)
     async def validation_error(request: Request, error: RequestValidationError):

@@ -134,6 +134,8 @@ uv run --locked --extra osm python -m scripts.build_multiday_expansion --output 
 ```
 
 推荐 API 启用 `explain=true&alternative_days=true` 后，仅在原查询没有可规划路线时返回 `alternative_day_groups`。各组沿用原出发日期、起终点、徒步方式和每日上限，单独检查过夜点与所选日期的已核实路况。原有 `single_day_fallback=true` 选项仍可用于只查询单日备选的调用方。
+浏览器以 `compact=true` 查询候选摘要。响应含各天数的可行路线、摘要指标和去重后的路况提示。打开路线时调用 `/api/plans/preview` 加载详细行程并复核封闭状态。数据库迁移 `0007` 建立路段查询表，从现有路线自动填充规划指标和节点索引。新增、更新和删除路线会随原始路段同步并作废地区摘要缓存。路况审核始终读取数据库中的当前状态。
+
 
 `json` 导入命令也支持这种压缩包。新增区域可复用清单格式。
 

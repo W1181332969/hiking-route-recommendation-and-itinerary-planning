@@ -73,9 +73,9 @@ def for_track(
     if not track or not reports:
         return result
     for segment, nodes in enumerate(track):
-        path = edges(nodes)
+        path = tuple(zip(nodes, nodes[1:]))
         for notice, affected in reports:
-            if not path & affected:
+            if not any(((a, b) if a < b else (b, a)) in affected for a, b in path):
                 continue
             for index in range(preferences.days):
                 day = preferences.date + timedelta(days=index)

@@ -129,6 +129,9 @@ def test_frontend_reads_new_routes_through_api(client, database):
     assert script.content == (frontend / "app.mjs").read_bytes()
     assert page.headers["cache-control"] == script.headers["cache-control"] == "no-cache"
     assert client.get("/api.mjs").headers["cache-control"] == "no-cache"
+    preferences = dict(PREFERENCES, region="武汉东湖", mode="light", days=1, limit=8)
+    prior = client.post("/api/recommendations", json=preferences).json()
+    assert "additional-east-lake" not in {plan["route_id"] for plan in prior}
     route = load_curated(BACKEND_DIR / "data/seeds/east_lake_published.json")[0]
     new_route = route.model_copy(update={"id": "additional-east-lake"})
     engine = database_engine(database)
@@ -137,7 +140,6 @@ def test_frontend_reads_new_routes_through_api(client, database):
     finally:
         engine.dispose()
     assert client.get("/api.mjs").status_code == 200
-    preferences = dict(PREFERENCES, region="武汉东湖", mode="light", days=1, limit=8)
     suggestions = client.post("/api/recommendations", json=preferences).json()
     assert "additional-east-lake" in {plan["route_id"] for plan in suggestions}
     assert client.get("/routes.mjs").status_code == 404
@@ -566,6 +568,14 @@ def test_review_authorization_expiry_and_revocation_control_shared_routes(client
     assert explained["diagnostics"]["closed"] == 2
     assert {plan["route_id"] for plan in explained["closed_plans"]} == {route_id, "od-bafen-east-bafen-ridge-3"}
     assert explained["closed_plans"][0]["road_notices"][0]["geometry"]
+    compact = client.post(url + "&explain=true&compact=true", json=prefs).json()
+    assert [card["route"]["id"] for card in compact["plans"]] == [alternative]
+    assert len(compact["notice_catalog"]) == 1
+    assert "days" not in compact["closed_plans"][0]
+    assert compact["closed_plans"][0]["notice_ids"] == [report]
+    detail = client.post("/api/plans/preview?include_closed=true", json={"route_id": route_id, "preferences": prefs})
+    assert detail.status_code == 200 and detail.json()["closed"] and detail.json()["road_notices"][0]["geometry"]
+    assert client.post("/api/plans/preview", json={"route_id": route_id, "preferences": prefs}).status_code == 422
     reverse = client.post("/api/recommendations?start_id=bafen-ridge&end_id=bafen-east", json=prefs).json()
     assert len(reverse) == 1
     assert len(recommend(today + timedelta(days=1))) == 3
@@ -777,6 +787,15 @@ def test_other_days_are_only_suggested_for_an_empty_query(client):
     exact = client.post("/api/recommendations", params=options, json=dict(preferences, days=2)).json()
     assert exact["plans"] == groups[1]["plans"]
     assert exact["alternative_day_groups"] == []
+
+    compact = client.post("/api/recommendations", params={**options, "compact": True}, json=preferences).json()
+    for group, original in zip(compact["alternative_day_groups"], groups, strict=True):
+        assert group["days"] == original["days"]
+        assert [card["route"]["id"] for card in group["plans"]] == [plan["route_id"] for plan in original["plans"]]
+        for card, plan in zip(group["plans"], original["plans"], strict=True):
+            assert "days" not in card and "alternatives" not in card
+            assert card["peak_minutes"] == plan["peak_minutes"]
+            assert card["total_distance_meters"] == plan["total_distance_meters"]
 
     strict = client.post("/api/recommendations", params=options, json=dict(preferences, limit=0.5)).json()
     assert strict["plans"] == strict["alternative_day_groups"] == []

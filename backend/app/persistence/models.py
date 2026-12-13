@@ -1,4 +1,4 @@
-from sqlalchemy import ForeignKey, ForeignKeyConstraint, Index, JSON, String
+from sqlalchemy import ForeignKey, ForeignKeyConstraint, Index, JSON, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -56,6 +56,19 @@ class SegmentRow(Base):
     route_id: Mapped[str] = mapped_column(ForeignKey("routes.id", ondelete="CASCADE"), primary_key=True)
     position: Mapped[int] = mapped_column(primary_key=True)
     details: Mapped[dict] = mapped_column(JSON)
+
+
+class SegmentSearchRow(Base):
+    __tablename__ = "route_segment_search"
+    __table_args__ = (
+        ForeignKeyConstraint(["route_id", "position"], ["route_segments.route_id", "route_segments.position"],
+                             ondelete="CASCADE"),
+    )
+
+    route_id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    position: Mapped[int] = mapped_column(primary_key=True)
+    metrics: Mapped[dict] = mapped_column(JSON)
+    osm_nodes: Mapped[str | None] = mapped_column(Text)
 
 
 class OvernightRow(Base):

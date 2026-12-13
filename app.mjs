@@ -1,6 +1,6 @@
 import { estimateLabel, paginateCandidates } from './candidates.mjs';
 import { capacity, equipment, isCalendarDate, modeLabel } from './equipment.mjs';
-import { getAccount, getSaved, listSaved, loadEndpointPairs, loadRegions, logIn, logOut, previewPlan, recommendRoutes, registerAccount, savePlan, updateSaved } from './api.mjs';
+import { getCandidatePlan, getAccount, getSaved, listSaved, loadEndpointPairs, loadRegions, logIn, logOut, previewPlan, recommendRoutes, registerAccount, savePlan, updateSaved } from './api.mjs';
 import { closeRouteMap, openComparisonMap, openRouteMap, printMap, routeMapMarkup } from './route-map.mjs';
 import { loadForecast, planDates, sunProtection } from './forecast.mjs';
 
@@ -14,6 +14,7 @@ const archive = $('#history');
 const screens = { settings: 'intro-heading', candidates: 'results-heading', trip: 'trip-heading', saved: 'saved-heading' };
 let suggestions = [];
 let candidatePage = 0;
+let candidateDetailsRequest;
 let displayedCandidates = [];
 let savedEntries = [];
 let page = { screen: 'settings' };
@@ -185,7 +186,8 @@ async function renderCandidates(data, signal) {
     if (signal.aborted) return;
   } catch (error) {
     if (signal.aborted) return;
-    output.innerHTML = `<p class="empty">${esc(error.message)}</p>`;
+    output.innerHTML = `<p class="empty">${esc(error.message)}</p>
+      <p><button type="button" data-candidates="retry">重新查询</button></p>`;
     return;
   }
   renderCandidateResults(results, prefs.days, endpoints);
@@ -193,6 +195,7 @@ async function renderCandidates(data, signal) {
 
 function renderCandidateResults(results, requestedDays, endpoints, switching = false) {
   closeRouteMap();
+  candidateDetailsRequest?.abort();
   const { plans, closedPlans, diagnostics, dayGroups } = results;
   const group = dayGroups.find(({ days }) => days === page.candidateDays)
     ?? dayGroups.reduce((nearest, candidate) => {
@@ -239,6 +242,7 @@ function renderCandidateResults(results, requestedDays, endpoints, switching = f
       </select></label>` : ''}
     </div>
     <p id="candidate-count" class="subtext" role="status"></p>
+    <p id="candidate-action-note" class="hint" role="status" hidden></p>
     <p id="candidate-map-actions"><button type="button" data-candidates="map" aria-controls="candidate-map-view" aria-expanded="false">在地图上比较本页</button></p>
     <section id="candidate-map-view" hidden>
       <p class="subtext" id="candidate-map-note" role="status"></p>
@@ -272,6 +276,8 @@ function showCandidateMap(expanded, scroll = true) {
 }
 
 function renderCandidatePage() {
+  candidateDetailsRequest?.abort();
+  $('#candidate-action-note').hidden = true;
   showCandidateMap(false);
   const noticeFilter = $('#candidate-notices')?.value;
   const selection = paginateCandidates(suggestions, $('#candidate-search').value, candidatePage,
@@ -843,9 +849,28 @@ document.querySelectorAll('[data-screen]').forEach((button) => {
 document.querySelectorAll('[data-back]').forEach((button) => {
   button.addEventListener('click', () => window.history.back());
 });
-function viewCandidate(index, view = 'itinerary') {
-  const plan = suggestions[index];
-  if (plan) navigate({ screen: 'trip', plan, campChanges: [], view: plan.closed ? 'map' : view });
+async function viewCandidate(index, view = 'itinerary') {
+  const candidate = suggestions[index];
+  if (!candidate) return;
+  const origin = page;
+  let plan = candidate;
+  if (candidate.compact) {
+    candidateDetailsRequest?.abort();
+    const controller = new AbortController();
+    candidateDetailsRequest = controller;
+    const signal = AbortSignal.any([controller.signal, screenRequest.signal]);
+    const status = $('#candidate-action-note');
+    status.textContent = '正在加载这条路线的行程…';
+    status.hidden = false;
+    try {
+      plan = await getCandidatePlan(candidate, signal);
+      if (signal.aborted || page !== origin) return;
+    } catch (error) {
+      if (!signal.aborted && page === origin) status.textContent = error.message;
+      return;
+    }
+  }
+  navigate({ screen: 'trip', plan, campChanges: [], view: plan.closed ? 'map' : view });
 }
 
 function changeCandidateFilter(event) {
@@ -868,11 +893,11 @@ output.addEventListener('click', (event) => {
     viewCandidate(Number(button.dataset.route), button.dataset.view);
     return;
   }
-  if (button.dataset.candidates === 'catalog') {
+  if (['catalog', 'retry'].includes(button.dataset.candidates)) {
     closeRouteMap();
     screenRequest?.abort();
     screenRequest = new AbortController();
-    page = { ...page, catalogOnly: !page.catalogOnly };
+    if (button.dataset.candidates === 'catalog') page = { ...page, catalogOnly: !page.catalogOnly };
     history.replaceState({ hikingApiPage: page }, '');
     void renderCandidates(page.fields, screenRequest.signal);
   } else if (button.dataset.candidates === 'map') {
