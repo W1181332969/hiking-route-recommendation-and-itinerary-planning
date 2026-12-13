@@ -19,6 +19,7 @@ let savedEntries = [];
 let page = { screen: 'settings' };
 let account = null;
 let registering = false;
+let signingOut = false;
 const accountForm = $('#account-form');
 const accountDialog = $('#account-dialog');
 const loginTarget = new URLSearchParams(window.location.search).get('login');
@@ -94,15 +95,20 @@ accountForm.addEventListener('submit', async (event) => {
   }
 });
 $('#logout').addEventListener('click', async () => {
+  if (signingOut) return;
+  signingOut = true;
   try {
     await logOut();
     clearAccount();
   } catch (error) {
     $('#account-status').hidden = false;
     $('#account-status').textContent = error.message;
+  } finally {
+    signingOut = false;
   }
 });
 window.addEventListener('hiking-session-expired', () => {
+  if (!account || signingOut) return;
   clearAccount();
   openLogin();
 });
