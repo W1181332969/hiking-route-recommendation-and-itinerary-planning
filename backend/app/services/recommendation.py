@@ -3,7 +3,8 @@ from sqlalchemy.orm import Session
 from app.domain.planner import Day, ItineraryPlanner, Preferences
 from app.domain.route import Route
 from app.persistence.repositories import RouteRepository, completed_route_ids
-from app.schemas import Plan, PlanRequest, RouteDisplay
+from app.schemas import Plan, PlanRequest, RecommendationDiagnostics, RouteDisplay
+from . import road_conditions
 
 
 class RouteNotFound(LookupError):
@@ -11,7 +12,8 @@ class RouteNotFound(LookupError):
 
 
 def describe(
-    planner: ItineraryPlanner, days: tuple[Day, ...], completed_before: bool
+    planner: ItineraryPlanner, days: tuple[Day, ...], completed_before: bool,
+    conditions: road_conditions.Conditions | None = None,
 ) -> Plan:
     peak = max(day.estimated_minutes for day in days)
     minutes = sum(day.estimated_minutes for day in days)
@@ -28,24 +30,38 @@ def describe(
         time_limit_unconfirmed=planner.preferences.unit == "hours" and any(day.time_unconfirmed for day in days),
         completed_before=completed_before,
         score=peak + minutes / 100 + (15 if completed_before else 0),
+        road_notices=conditions.along(days) if conditions else [],
     )
 
 
 def recommend(
     session: Session, preferences: Preferences, *, include_catalog: bool = False,
     endpoints: tuple[str, str] | None = None, catalog_only: bool = False,
+    diagnostics: RecommendationDiagnostics | None = None,
 ) -> list[Plan]:
     completed = completed_route_ids(session)
+    reports = road_conditions.published(session, preferences)
     results = []
     routes = RouteRepository(session).list(
         preferences.region, include_catalog=include_catalog and preferences.days == 1,
-        include_geometry=False, endpoints=endpoints, catalog_only=catalog_only,
+        include_geometry=bool(reports), endpoints=endpoints, catalog_only=catalog_only,
     )
+    if diagnostics is not None:
+        diagnostics.candidates = len(routes)
     for route in routes:
-        planner = ItineraryPlanner(route, preferences)
+        conditions = road_conditions.for_route(route, preferences, reports)
+        planner = ItineraryPlanner(route, preferences, conditions.blocked)
         days = planner.plan()
         if days:
-            results.append(describe(planner, days, route.id in completed))
+            results.append(describe(planner, days, route.id in completed, conditions))
+        elif diagnostics is not None:
+            stops = sum(bool(planner.overnight(index)) for index in range(1, len(route.nodes) - 1))
+            if stops < preferences.days - 1:
+                diagnostics.insufficient_overnights += 1
+            elif conditions.blocked and ItineraryPlanner(route, preferences).plan():
+                diagnostics.closed += 1
+            else:
+                diagnostics.over_limit += 1
     def uncertain(plan: Plan) -> bool:
         return any(day.time_unconfirmed for day in plan.days)
 
@@ -58,10 +74,12 @@ def preview(session: Session, request: PlanRequest) -> tuple[Route, Plan]:
     route = RouteRepository(session).get(request.route_id)
     if route is None:
         raise RouteNotFound("路线不存在。")
-    planner = ItineraryPlanner(route, request.preferences)
+    reports = road_conditions.published(session, request.preferences)
+    conditions = road_conditions.for_route(route, request.preferences, reports)
+    planner = ItineraryPlanner(route, request.preferences, conditions.blocked)
     days = planner.plan()
     if days is None:
-        raise ValueError("路线不满足当前的区域、天数、每日上限或过夜条件。")
+        raise ValueError("路线不满足当前的区域、天数、每日上限、过夜或已核实的通行条件。")
     for change in request.camp_changes:
         days = planner.change_camp(days, change.day_index, change.node_index)
-    return route, describe(planner, days, route.id in completed_route_ids(session))
+    return route, describe(planner, days, route.id in completed_route_ids(session), conditions)

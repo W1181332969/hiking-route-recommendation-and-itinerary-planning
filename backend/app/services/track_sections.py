@@ -39,7 +39,7 @@ class IndexedTrack:
 
 
 def indexed_track(route: Route) -> IndexedTrack | None:
-    if not route.endpoint_pair or route.source_kind != "osm":
+    if route.source_kind != "osm":
         return None
     catalog = _published_node_catalog().get(route.id, {})
     segments = []

@@ -25,6 +25,8 @@ class Preferences(BaseModel):
         max_limit = 24 if self.unit == "hours" else 100
         if not 0.5 <= self.limit <= max_limit:
             raise ValueError("每日上限须在 0.5–24 小时或 0.5–100 公里之间。")
+        if self.date.toordinal() + self.days - 1 > date.max.toordinal():
+            raise ValueError("行程结束日期超出可用范围。")
         return self
 
 
@@ -56,9 +58,14 @@ class CampAlternative:
 
 
 class ItineraryPlanner:
-    def __init__(self, route: Route, preferences: Preferences):
+    def __init__(self, route: Route, preferences: Preferences, blocked: dict[int, set[int]] | None = None):
         self.route = route
         self.preferences = preferences
+        self.blocked = blocked or {}
+
+    def available(self, day_index: int, day: Day) -> bool:
+        blocked = self.blocked.get(day_index)
+        return blocked is None or blocked.isdisjoint(range(day.start_index, day.end_index))
 
     def overnight(self, node_index: int) -> str | None:
         kind = "camp" if self.preferences.mode == "heavy" else "lodging"
@@ -131,7 +138,8 @@ class ItineraryPlanner:
                     if end <= start:
                         continue
                     day = self.summarize(start, end, nights.get(end))
-                    if not self.within_limit(day):
+                    day_index = self.preferences.days - remaining
+                    if not self.within_limit(day) or not self.available(day_index, day):
                         continue
                     for peak, (total, trail) in suffixes.items():
                         new_peak = max(peak, day.estimated_minutes)
@@ -163,7 +171,8 @@ class ItineraryPlanner:
                 continue
             first = self.summarize(today.start_index, index, name)
             second = self.summarize(index, tomorrow.end_index, tomorrow.night)
-            if self.within_limit(first) and self.within_limit(second):
+            if (self.within_limit(first) and self.within_limit(second)
+                    and self.available(day_index, first) and self.available(day_index + 1, second)):
                 choices.append(CampAlternative(index, name, first, second))
         return choices
 

@@ -63,7 +63,7 @@ function delta(amount, unit, precision = 0) {
 }
 
 export function mountReroute(map, plan, saved, data, signal, onAdopt) {
-  if (!data.track_version || plan.preferences.days !== 1) return undefined;
+  if (!data.track_version) return undefined;
   const sections = selectableSections(data);
   const get = (id) => document.getElementById(id);
   const listen = (element, type, handler) => element.addEventListener(type, handler, { signal });
@@ -89,7 +89,7 @@ export function mountReroute(map, plan, saved, data, signal, onAdopt) {
   let reportAttempt;
 
   get('route-adjustment').hidden = false;
-  if (saved?.completed) {
+  if (saved?.completed || plan.preferences.days !== 1 || !plan.route.endpoint_pair) {
     run.hidden = true;
     toggle.textContent = '标记路段以提交反馈';
   }
@@ -217,7 +217,8 @@ export function mountReroute(map, plan, saved, data, signal, onAdopt) {
         ...fields, request_id: reportAttempt.id,
       }, signal);
       if (!signal.aborted && section === selection) {
-        reportStatus.textContent = `反馈已保存，待核实。编号 ${receipt.id}`;
+        const state = { pending: '待核实', approved: '已发布', rejected: '已驳回', revoked: '已撤销' }[receipt.status];
+        reportStatus.textContent = `反馈已保存，${state}。编号 ${receipt.id}`;
       }
     } catch (error) {
       if (!signal.aborted && section === selection) {

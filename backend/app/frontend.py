@@ -15,8 +15,15 @@ def frontend_router(frontend: Path) -> APIRouter:
     def index():
         return FileResponse(frontend / "index.template.html", media_type="text/html", headers=REVALIDATE)
 
+    @router.get("/review")
+    def review():
+        return FileResponse(frontend / "review.html", media_type="text/html", headers={
+            "Cache-Control": "no-store",
+            "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
+        })
+
     for filename in ("styles.css", "app.mjs", "api.mjs", "equipment.mjs", "forecast.mjs",
-                     "route-map.mjs", "reroute-map.mjs", "candidates.mjs"):
+                     "route-map.mjs", "reroute-map.mjs", "candidates.mjs", "review.mjs"):
         router.add_api_route(f"/{filename}", _static_file(frontend / filename), methods=["GET"])
     for filename in ("leaflet.js", "leaflet.css"):
         path = frontend / "vendor" / "leaflet" / filename

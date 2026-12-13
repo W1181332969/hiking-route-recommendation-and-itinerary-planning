@@ -57,6 +57,7 @@ export function planView(plan) {
   }
   return {
     route, preferences: plan.preferences, trail, km: plan.total_distance_meters / 1000,
+    roadNotices: plan.road_notices ?? [],
     ascent: plan.estimated_without_full_ascent ? null : trail.reduce((total, day) => total + day.ascent, 0),
     maxMinutes: plan.peak_minutes, completed: plan.completed_before, timeLimitUnconfirmed: plan.time_limit_unconfirmed,
   };
@@ -66,7 +67,7 @@ const savedView = (entry) => ({ ...entry, plan: planView(entry.plan) });
 const pathFor = (id) => '/itineraries/' + encodeURIComponent(id);
 const submit = (path, body) => request(path, { method: 'POST', body });
 
-export async function recommendRoutes(preferences, signal, endpoints, catalogOnly = false) {
+export async function recommendRoutes(preferences, signal, endpoints, catalogOnly = false, explain = false) {
   const params = new URLSearchParams();
   if (endpoints) {
     params.set('start_id', endpoints.start);
@@ -74,8 +75,10 @@ export async function recommendRoutes(preferences, signal, endpoints, catalogOnl
   } else if (catalogOnly) {
     params.set('catalog_only', 'true');
   }
+  if (explain) params.set('explain', 'true');
   const path = params.size ? '/recommendations?' + params : '/recommendations';
-  return (await request(path, { method: 'POST', body: preferences, signal })).map(planView);
+  const result = await request(path, { method: 'POST', body: preferences, signal });
+  return explain ? { plans: result.plans.map(planView), diagnostics: result.diagnostics } : result.map(planView);
 }
 
 export async function loadRegions() {

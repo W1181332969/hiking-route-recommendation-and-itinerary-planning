@@ -1,3 +1,4 @@
+from datetime import timedelta
 from uuid import uuid4
 
 from sqlalchemy import select
@@ -7,9 +8,10 @@ from sqlalchemy.orm.exc import StaleDataError
 from app.domain.planner import ItineraryPlanner
 from app.domain.route import Route
 from app.persistence.models import ItineraryRow
-from app.schemas import CampChange, ItineraryUpdate, Plan, PlanRequest, SavedItinerary, TrackSection
-from . import reroute
+from app.schemas import CampChange, ItineraryUpdate, Plan, PlanRequest, RoadNotice, SavedItinerary, TrackSection
+from . import reroute, road_conditions
 from .recommendation import describe, preview
+from .track_sections import Edge
 
 
 class ItineraryConflict(ValueError):
@@ -35,27 +37,35 @@ def _saved_plan(row: ItineraryRow) -> Plan:
     return Plan.model_validate(plan)
 
 
-def _view(row: ItineraryRow) -> SavedItinerary:
+def _view(
+    row: ItineraryRow, plan: Plan, reports: list[tuple[RoadNotice, set[Edge]]],
+) -> SavedItinerary:
+    conditions = road_conditions.for_route(Route.model_validate(row.route_snapshot), plan.preferences, reports) if reports else None
+    plan.road_notices = conditions.along(plan.days) if conditions else []
     return SavedItinerary(
-        id=row.id, revision=row.revision, completed=row.completed, plan=_saved_plan(row)
+        id=row.id, revision=row.revision, completed=row.completed, plan=plan
     )
 
 
-def _adjust(row: ItineraryRow, changes: list[CampChange]) -> Plan:
+def _adjust(session: Session, row: ItineraryRow, changes: list[CampChange]) -> Plan:
     plan = _saved_plan(row)
     route = Route.model_validate(row.route_snapshot)
-    planner = ItineraryPlanner(route, plan.preferences)
+    reports = road_conditions.published(session, plan.preferences)
+    conditions = road_conditions.for_route(route, plan.preferences, reports)
+    planner = ItineraryPlanner(route, plan.preferences, conditions.blocked)
     days = plan.days
     for change in changes:
         days = planner.change_camp(days, change.day_index, change.node_index)
-    return describe(planner, days, plan.completed_before)
+    if not all(planner.available(index, day) for index, day in enumerate(days)):
+        raise ValueError("调整后的行程仍经过已核实的封闭路段。")
+    return describe(planner, days, plan.completed_before, conditions)
 
 
 def preview_saved(session: Session, itinerary_id: str, revision: int, changes: list[CampChange]) -> Plan:
     row = _get(session, itinerary_id)
     if row.revision != revision:
         raise ItineraryConflict("行程已经更新，请重新读取。")
-    return _adjust(row, changes)
+    return _adjust(session, row, changes)
 
 
 def _reroute(session: Session, row: ItineraryRow, section: TrackSection) -> list[tuple[Route, Plan]]:
@@ -89,13 +99,15 @@ def save(session: Session, request: PlanRequest) -> SavedItinerary:
     )
     session.add(row)
     session.flush()
-    response = _view(row)
+    response = _view(row, plan, road_conditions.published(session, plan.preferences))
     session.commit()
     return response
 
 
 def get(session: Session, itinerary_id: str) -> SavedItinerary:
-    return _view(_get(session, itinerary_id))
+    row = _get(session, itinerary_id)
+    plan = _saved_plan(row)
+    return _view(row, plan, road_conditions.published(session, plan.preferences))
 
 
 def get_route_snapshot(session: Session, itinerary_id: str) -> Route:
@@ -103,7 +115,13 @@ def get_route_snapshot(session: Session, itinerary_id: str) -> Route:
 
 
 def list_saved(session: Session) -> list[SavedItinerary]:
-    return [_view(row) for row in session.scalars(select(ItineraryRow).order_by(ItineraryRow.id))]
+    rows = [(row, _saved_plan(row)) for row in session.scalars(select(ItineraryRow).order_by(ItineraryRow.id))]
+    if not rows:
+        return []
+    first = min(plan.preferences.date for _, plan in rows)
+    last = max(plan.preferences.date + timedelta(days=plan.preferences.days - 1) for _, plan in rows)
+    reports = road_conditions.published_between(session, first, last)
+    return [_view(row, plan, reports) for row, plan in rows]
 
 
 def update(session: Session, itinerary_id: str, request: ItineraryUpdate) -> SavedItinerary:
@@ -125,13 +143,14 @@ def update(session: Session, itinerary_id: str, request: ItineraryUpdate) -> Sav
         row.plan = plan.model_dump(mode="json", exclude={"route"})
     changes = [request.camp_change] if request.camp_change is not None else request.camp_changes
     if changes:
-        row.plan = _adjust(row, changes).model_dump(mode="json", exclude={"route"})
+        row.plan = _adjust(session, row, changes).model_dump(mode="json", exclude={"route"})
     if request.completed is not None:
         row.completed = request.completed
 
     try:
         session.flush()
-        response = _view(row)
+        plan = _saved_plan(row)
+        response = _view(row, plan, road_conditions.published(session, plan.preferences))
         session.commit()
     except StaleDataError as error:
         session.rollback()

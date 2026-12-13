@@ -15,11 +15,16 @@
 
 ## 新增路线
 
-用同一种路线结构存储模拟资料、公开路线和 OSM 数据。可以从 `data/seeds/` 复制一份 JSON 模板。重复导入相同编号会更新路线，已保存的行程保留当时的逐日结果。
+启动时只从 `data/seeds/` 读取项目维护的统一格式 .json 或 .json.gz，并补入不存在的非演示路线。其他目录由命令指定，GPX、CSV、网页和原始 OSM 文件都需要先转换或通过对应导入器处理。建议把外部文件保存在 `data/raw/`，通过结构校验后再导入。
+
+整理后的文件是路线对象数组。每条路线有唯一 `id`、名称、地区、路面说明、有序节点和相邻路段；真实路线提供来源链接，里程使用米，有轨迹时首尾坐标与对应节点一致。爬升可以未知，地图和天气按可用数据展示。多日规划使用有公开来源、已核对的住宿或营地节点。
 
 ```powershell
-uv run --locked python -m scripts.import_routes curated data/seeds/east_lake_published.json
+uv run --locked python -m scripts.import_routes curated data/raw/my_routes.json --check
+uv run --locked python -m scripts.import_routes curated data/raw/my_routes.json
 ```
+
+`--check` 校验结构和批次的重复编号，完全不连接数据库。正式导入整批提交，有错误时回滚。手动导入数据库里已有的编号会更新该路线，已保存行程仍保留当时的路线快照。
 
 批量生成路线时，先下载 [Geofabrik 湖北 OSM 路网](https://download.geofabrik.de/asia/china/hubei.html) 到 `data/raw/hubei-latest.osm.pbf`。在 `data/east_lake_walks.json` 这样的清单中列出每条路线的区域范围、有序 OSM 节点和核实的住宿资料。程序会从路网上查找节点之间的连续路段，并计算里程。一个清单可列多条路线。
 
@@ -60,13 +65,21 @@ uv run --locked python -m scripts.import_routes curated data/raw/east_lake_endpo
 
 ### 路段避让与反馈
 
-避让使用轨迹上相邻的两个 OSM 节点来识别共用步道，同一段正走和反走使用相同的标识。已有 376 条起终点方案的节点和原轨迹校验值保存在 `data/endpoint_osm_nodes.json.gz`。旧数据库及旧行程只在轨迹精确匹配时读取这份索引。使用 OSM 路网导入的新路线会直接携带节点编号。
+避让使用轨迹上相邻的两个 OSM 节点来识别共用步道，同一段正走和反走使用相同的标识。经过核对的节点和原轨迹校验值保存在 `data/endpoint_osm_nodes.json.gz`。旧数据库及旧行程只在轨迹精确匹配时读取索引。使用 OSM 路网导入的新路线会直接携带节点编号。
 
 ```powershell
-uv run --locked --extra osm python -m scripts.build_route_node_catalog data/raw/hubei-latest.osm.pbf data/seeds data/endpoint_osm_nodes.json.gz
+uv run --locked --extra osm python -m scripts.build_route_node_catalog data/raw/hubei-latest.osm.pbf data/seeds data/endpoint_osm_nodes.json.gz --keep-existing
 ```
 
-重算从原起终点的已有候选中排除所有经过指定路段的方案，再按原时间或距离上限验证。保存的行程在确认换线时会检查当前版本并重新验证替代方案。路况反馈存入 SQLite 的 `route_feedback` 表，记录待核实状态、提交时间、所选轨迹和 OSM 节点。
+重算从原起终点的已有候选中排除所有经过指定路段的方案，再按原时间或距离上限验证。保存的行程在确认换线时会检查当前版本并重新验证替代方案。推荐接口支持 `explain=true`，返回候选数，以及缺过夜点、上限内无法走完和已核实封闭三种筛选原因。
+
+路况反馈提交后为待核实。审核页是 `/review`，需要启动 FastAPI 前在本机设置环境变量 `HIKING_REVIEW_TOKEN`。请自行设置长口令，并通过本机的 HTTP 入口访问。审核接口不从页面持久化口令。反馈支持驳回和撤销，操作记录保存在 SQLite，旧页面的版本冲突会返回 409。
+
+发布需填写核实来源与截止日，有效期按北京时间计算并包含截止当天。只有已核实的封闭会按 OSM 共用路段影响每日规划、备选或新存档。施工等其他核实信息显示为提示。已存行程保留原快照，重新打开时展示与该行程日期相关的已核实路况。无可匹配轨迹的路线目前只能按原有资料规划。
+
+### 江夏梁子湖两日线
+
+同一条真实步行轨迹在「林语未来村过夜接驳点」支持两种安排。重装可选橙一营地，轻装可选畈小穗民宿。线路使用有可步行连接的村道和接驳道路，由清单 `data/jiangxia_liangzi_camp_walks.json` 生成。两日分别约 3.35 和 2.51 公里。过夜资料证明当地曾提供夜营或住宿，无法确认使用者出行当天的营位、房态及自带装备规则，需联系运营方预约核对。 [夜营报道](https://news.cnhubei.com/content/2022-10/03/content_15124706.html) · [民宿报道](https://cjrb.cjn.cn/html/2026-05/29/content_151733_3481271.htm)
 
 ### 武当山和江夏三山
 

@@ -8,7 +8,7 @@ from pathlib import Path
 from app.config import Settings
 from app.importers.curated import load_curated
 from app.persistence.database import database_engine, migrate
-from app.services.route_import import import_routes
+from app.services.route_import import import_routes, validate_import_batch
 
 
 def main() -> None:
@@ -16,6 +16,7 @@ def main() -> None:
     subcommands = parser.add_subparsers(dest="kind", required=True)
     curated = subcommands.add_parser("curated", help="导入统一格式的路线 JSON")
     curated.add_argument("file", type=Path)
+    curated.add_argument("--check", action="store_true", help="验证文件和批次编号，不连接数据库")
     osm = subcommands.add_parser("osm", help="从本地 OSM 提取包按清单导入")
     osm.add_argument("file", type=Path)
     osm.add_argument("--manifest", type=Path, required=True)
@@ -45,7 +46,13 @@ def main() -> None:
 
     try:
         if args.kind == "curated":
+            if not (args.file.name.endswith(".json") or args.file.name.endswith(".json.gz")):
+                raise ValueError("整理后的路线文件须为 .json 或 .json.gz。")
             routes = load_curated(args.file)
+            if args.check:
+                validate_import_batch(routes)
+                print(f"已验证 {len(routes)} 条路线的格式和编号。")
+                return
         elif args.kind == "osm":
             from app.importers.osm import load_osm
 

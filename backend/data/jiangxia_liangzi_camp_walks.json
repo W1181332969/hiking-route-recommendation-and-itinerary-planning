@@ -1,0 +1,47 @@
+[
+  {
+    "id": "jiangxia-liangzi-chengyi-two-days",
+    "name": "梁子湖北岸 · 林语未来村两日线",
+    "region": "武汉江夏梁子湖",
+    "surface": "湖畔村道与景区接驳道路",
+    "bounds": [30.244, 114.37, 30.305, 114.455],
+    "strict_walking": true,
+    "allowed_way_ids": [583174104, 583174103, 582871822, 1174537358, 583220732, 1092514311, 1174537371],
+    "source_references": [
+      "https://www.wuhan.gov.cn/sy/whyw/202401/t20240125_2349938.shtml",
+      "https://nyncj.wuhan.gov.cn/xwzx_25/whsn/202407/t20240715_2428508.html",
+      "https://news.cnhubei.com/content/2022-10/03/content_15124706.html",
+      "https://cjrb.cjn.cn/html/2026-05/29/content_151733_3481271.htm",
+      "https://www.openstreetmap.org/way/1174537357",
+      "https://www.openstreetmap.org/way/1174537372"
+    ],
+    "landmarks": [
+      "五里界李家店路",
+      "林语未来村橙一营地与畈小穗民宿（步行接驳点，过夜请先预约确认）",
+      "梁子湖拾光牧场北侧"
+    ],
+    "weather_point": { "latitude": 30.2755, "longitude": 114.4122, "timezone": "Asia/Shanghai" },
+    "waypoints": [
+      { "osm_node_id": 5575694685, "name": "李家店路方向村道岔口" },
+      {
+        "osm_node_id": 5575959419,
+        "name": "林语未来村过夜接驳点",
+        "overnight": [
+          {
+            "kind": "camp",
+            "name": "林语未来村橙一营地（营位及自带装备需预约确认）",
+            "source_url": "https://news.cnhubei.com/content/2022-10/03/content_15124706.html",
+            "verified": true
+          },
+          {
+            "kind": "lodging",
+            "name": "林语未来村畈小穗民宿（房态需预约确认）",
+            "source_url": "https://cjrb.cjn.cn/html/2026-05/29/content_151733_3481271.htm",
+            "verified": true
+          }
+        ]
+      },
+      { "osm_node_id": 10914014407, "name": "梁子湖拾光牧场北侧接驳点" }
+    ]
+  }
+]

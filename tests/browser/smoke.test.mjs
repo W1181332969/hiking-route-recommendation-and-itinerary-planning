@@ -14,7 +14,7 @@ function startServer(database) {
     backend, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python',
   );
   const child = spawn(python, ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', '0'], {
-    cwd: backend, env: { ...process.env, HIKING_DB_PATH: database },
+    cwd: backend, env: { ...process.env, HIKING_DB_PATH: database, HIKING_REVIEW_TOKEN: 'browser-review-test-token' },
   });
   const url = new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('本地测试后端未启动')), 25000);
@@ -140,6 +140,36 @@ test('region startup recovers and route categories request maps in batches', { t
     await page.getByRole('button', { name: '装备清单', exact: true }).first().click();
     await page.getByText('住宿预订与入住信息', { exact: false }).waitFor();
     await page.getByText('首晚安排在', { exact: false }).waitFor();
+
+    await page.getByRole('button', { name: '徒步行程规划', exact: false }).click();
+    await region.selectOption('武汉江夏梁子湖');
+    await page.locator('[name="mode"][value="heavy"]').check();
+    await page.locator('input[name="days"]').fill('2');
+    await page.getByRole('button', { name: '推荐路线' }).click();
+    await page.getByRole('button', { name: '装备清单', exact: true }).first().click();
+    await page.getByText('帐篷、睡袋和睡垫', { exact: false }).waitFor();
+    await page.getByText(/露营.*橙一营地/).waitFor();
+
+    await page.goto(address + '/review');
+    await page.getByLabel('审核口令').fill('wrong');
+    await page.getByRole('button', { name: '读取反馈' }).click();
+    await page.getByText('审核口令无效。').waitFor();
+    await page.getByLabel('审核口令').fill('browser-review-test-token');
+    await page.getByRole('button', { name: '读取反馈' }).click();
+    await page.getByText('测试路段施工').waitFor();
+    await page.getByLabel('核实说明或驳回、撤销原因').fill('已核对公告');
+    await page.getByLabel('核实来源链接').fill('https://example.org/test-notice');
+    const expiry = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' })
+      .format(new Date(Date.now() + 86400000));
+    await page.getByLabel('有效期截至（含当天）').fill(expiry);
+    await page.getByRole('button', { name: '确认审核' }).click();
+    await page.getByText('已发布。当前没有反馈。').waitFor();
+    await page.locator('#review-access select').selectOption('approved');
+    await page.getByRole('button', { name: '读取反馈' }).click();
+    await page.getByText('处理记录').waitFor();
+    await page.getByLabel('核实说明或驳回、撤销原因').fill('公告已更正');
+    await page.getByRole('button', { name: '确认审核' }).click();
+    await page.getByText('已撤销。当前没有反馈。').waitFor();
   } finally {
     await browser?.close();
     if (child.exitCode === null && child.pid) {

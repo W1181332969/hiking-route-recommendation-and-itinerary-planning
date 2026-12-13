@@ -3,7 +3,7 @@ from fastapi import APIRouter, HTTPException
 from app.domain.planner import Preferences
 from app.domain.route import RouteId
 from app.persistence.repositories import RouteRepository
-from app.schemas import EndpointAvailability, Plan, PlanRequest, RerouteRequest
+from app.schemas import EndpointAvailability, Plan, PlanRequest, RecommendationDiagnostics, RecommendationResult, RerouteRequest
 from app.services import recommendation, reroute
 from .dependencies import Database
 
@@ -25,7 +25,8 @@ def endpoint_pairs(region: str, session: Database) -> list[EndpointAvailability]
 def recommend(
     preferences: Preferences, session: Database, include_catalog: bool = False,
     start_id: RouteId | None = None, end_id: RouteId | None = None, catalog_only: bool = False,
-) -> list[Plan]:
+    explain: bool = False,
+) -> list[Plan] | RecommendationResult:
     endpoints = None
     if start_id is not None or end_id is not None:
         if not start_id or not end_id or start_id == end_id or preferences.days != 1:
@@ -33,9 +34,12 @@ def recommend(
         endpoints = (start_id, end_id)
     if catalog_only and (endpoints or preferences.days != 1):
         raise HTTPException(422, "步道路段浏览仅支持单日，且不能指定起终点。")
-    return recommendation.recommend(
-        session, preferences, include_catalog=include_catalog, endpoints=endpoints, catalog_only=catalog_only
+    diagnostics = RecommendationDiagnostics() if explain else None
+    plans = recommendation.recommend(
+        session, preferences, include_catalog=include_catalog, endpoints=endpoints, catalog_only=catalog_only,
+        diagnostics=diagnostics,
     )
+    return RecommendationResult(plans=plans, diagnostics=diagnostics) if diagnostics is not None else plans
 
 
 @router.post("/plans/preview")

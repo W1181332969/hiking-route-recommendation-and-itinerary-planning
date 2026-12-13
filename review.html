@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>路况反馈审核</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/review.mjs"></script>
+</head>
+<body>
+  <header class="topbar"><div class="wrap bar"><a href="/">返回徒步规划</a></div></header>
+  <main class="wrap content">
+    <section class="panel">
+      <h1>路况反馈审核</h1>
+      <form id="review-access">
+        <label>审核口令<input name="token" type="password" required autocomplete="off"></label>
+        <label>反馈状态<select name="status">
+          <option value="pending">待核实</option><option value="approved">已发布或到期</option>
+          <option value="rejected">已驳回</option><option value="revoked">已撤销</option>
+        </select></label>
+        <button type="submit">读取反馈</button>
+      </form>
+      <p id="review-status" role="status"></p>
+      <div id="reports"></div>
+      <div class="actions">
+        <button type="button" id="review-prev" hidden>上一页</button>
+        <button type="button" id="review-next" hidden>下一页</button>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

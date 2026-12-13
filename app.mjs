@@ -61,14 +61,16 @@ async function renderCandidates(data, signal) {
   $('#route-region').textContent = regionLabel(regions.get(data.region)) ?? data.region;
   suggestions = [];
   output.textContent = '正在查询路线…';
+  let diagnostics;
   try {
     const endpoints = data.start_id && data.end_id ? { start: data.start_id, end: data.end_id } : undefined;
     const results = await recommendRoutes({
       mode: data.mode, region: data.region, date: data.date, days: Number(data.days),
       novice: data.experience === 'novice', limit: Number(data.limit), unit: data.unit,
-    }, signal, endpoints, page.catalogOnly);
+    }, signal, endpoints, page.catalogOnly, true);
     if (signal.aborted) return;
-    suggestions = results;
+    suggestions = results.plans;
+    diagnostics = results.diagnostics;
   } catch (error) {
     if (signal.aborted) return;
     output.innerHTML = `<p class="empty">${esc(error.message)}</p>`;
@@ -79,7 +81,16 @@ async function renderCandidates(data, signal) {
   const switcher = allowCatalog ? `<p><button type="button" data-candidates="catalog"
     >${page.catalogOnly ? '返回规划路线' : '浏览步道路段'}</button></p>` : '';
   if (!suggestions.length) {
-    output.innerHTML = switcher + '<p class="empty">没有能同时满足天数、每日上限及逐晚过夜条件的路线。可以改选天数或徒步方式，或调整每日上限。</p>';
+    const reasons = [
+      diagnostics.insufficient_overnights && `${diagnostics.insufficient_overnights} 条缺少足够的已核对过夜点`,
+      diagnostics.over_limit && `${diagnostics.over_limit} 条无法在所设每日上限内走完或分段`,
+      diagnostics.closed && `${diagnostics.closed} 条会经过行程当天已核实的封闭路段`,
+    ].filter(Boolean);
+    const summary = diagnostics.candidates
+      ? `没有符合条件的路线。检查了 ${diagnostics.candidates} 条候选。`
+      : '当前区域或这组起终点暂无候选路线。';
+    output.innerHTML = switcher + `<p class="empty">${summary}</p>`
+      + (reasons.length ? `<ul class="subtext">${reasons.map((reason) => `<li>${reason}</li>`).join('')}</ul>` : '');
     return;
   }
   candidatePage = 0;
@@ -349,10 +360,15 @@ function renderPlan() {
   const { plan, view } = page;
   const { preferences, route } = plan;
   const saved = Boolean(page.saved && !page.campChanges.length);
+  const roadNotices = (plan.roadNotices ?? []).map((notice) =>
+    `<p class="callout">${notice.kind === 'closure' ? '已核实封闭' : '已核实路况'} · ${esc(notice.summary)}
+      <br>有效日期 ${esc(notice.valid_from)} 至 ${esc(notice.valid_through)}
+      · <a href="${esc(notice.evidence_url)}" target="_blank" rel="noopener noreferrer">核实来源</a></p>`).join('');
   trip.innerHTML = `
     <div class="section-head"><h1 class="screen-title" id="trip-heading" tabindex="-1">${esc(route.name)}</h1><span class="tag">${modeLabel(preferences.mode)} · ${preferences.days} 天</span></div>
     <p class="subtext">${esc(preferences.date)} 出发 · ${plan.km} 公里 · ${ascentLabel(plan.ascent)}${route.source ? ` · <a href="${esc(route.source)}" target="_blank" rel="noopener noreferrer">路线来源</a>` : ' · 模拟路线'}</p>
     <div id="trip-weather-signal" role="status">${weatherSignal(plan)}</div>
+    ${roadNotices}
     <div class="detail-nav" role="group" aria-label="路线详情">
       <button type="button" id="view-itinerary" data-action="view" data-view="itinerary" aria-pressed="${view === 'itinerary'}">逐日行程</button>
       <button type="button" id="view-map" data-action="view" data-view="map" aria-pressed="${view === 'map'}">路线地图</button>

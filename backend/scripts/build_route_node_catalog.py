@@ -1,4 +1,4 @@
-"""Recover source OSM node IDs for the unchanged, already published endpoint tracks."""
+"""Recover source OSM node IDs for unchanged, already published walking tracks."""
 
 import argparse
 from collections import defaultdict
@@ -81,11 +81,19 @@ def main() -> None:
     parser.add_argument("extract", type=Path)
     parser.add_argument("seed_directory", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--keep-existing", action="store_true", help="保留之前已核对且本次未找到的轨迹索引")
     args = parser.parse_args()
     paths = sorted([*args.seed_directory.glob("*.json"), *args.seed_directory.glob("*.json.gz")])
-    routes = [route for path in paths for route in load_curated(path) if route.endpoint_pair and route.source_kind == "osm"]
+    routes = [route for path in paths for route in load_curated(path) if route.source_kind == "osm"]
     catalog = build_catalog(args.extract, routes)
-    args.output.write_bytes(gzip.compress(json.dumps(catalog, separators=(",", ":")).encode(), mtime=0))
+    if args.keep_existing and args.output.exists():
+        previous = json.loads(gzip.decompress(args.output.read_bytes()))
+        for route, sections in previous.items():
+            current = catalog.setdefault(route, {})
+            for position, entry in sections.items():
+                current.setdefault(position, entry)
+    content = json.dumps(catalog, separators=(",", ":"), sort_keys=True).encode()
+    args.output.write_bytes(gzip.compress(content, mtime=0))
     missing = sorted(route.id for route in routes if len(catalog.get(route.id, {})) != len(route.segments))
     print(f"已完整核对 {len(routes) - len(missing)} / {len(routes)} 条路线。")
     if missing:

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
 
 from app.domain.planner import CampAlternative, Day, Preferences
 
-from app.domain.route import EndpointPair, RouteId, WeatherDay, WeatherPoint
+from app.domain.route import EndpointPair, Point, RouteId, WeatherDay, WeatherPoint
 
 
 class Input(BaseModel):
@@ -57,6 +57,19 @@ class Plan(BaseModel):
     time_limit_unconfirmed: bool = False
     completed_before: bool
     score: float
+    road_notices: list["RoadNotice"] = Field(default_factory=list)
+
+
+class RecommendationDiagnostics(BaseModel):
+    candidates: int = 0
+    insufficient_overnights: int = 0
+    over_limit: int = 0
+    closed: int = 0
+
+
+class RecommendationResult(BaseModel):
+    plans: list[Plan]
+    diagnostics: RecommendationDiagnostics
 
 
 class EndpointAvailability(BaseModel):
@@ -102,19 +115,69 @@ class RouteReplacement(Input):
     section: TrackSection
 
 
+FeedbackKind = Literal["closure", "construction", "track_error", "other"]
+FeedbackStatus = Literal["pending", "approved", "rejected", "revoked"]
+
+
 class RouteFeedbackRequest(Input):
     request_id: UUID
     route_id: RouteId
     itinerary_id: str | None = Field(None, pattern=r"^[a-f0-9]{32}$")
     section: TrackSection
-    kind: Literal["closure", "construction", "track_error", "other"]
+    kind: FeedbackKind
     note: str = Field(default="", max_length=500)
 
 
 class RouteFeedbackReceipt(BaseModel):
     id: str
-    status: Literal["pending"]
+    status: FeedbackStatus
     created_at: datetime
+
+
+class ReviewDecision(Input):
+    revision: int = Field(ge=1)
+    action: Literal["approve", "reject", "revoke"]
+    reason: str = Field(min_length=1, max_length=500, pattern=r"\S")
+    evidence_url: HttpUrl | None = None
+    valid_through: date | None = None
+
+    @model_validator(mode="after")
+    def validate_publication(self) -> "ReviewDecision":
+        if self.action == "approve" and (self.valid_through is None or self.evidence_url is None):
+            raise ValueError("发布需填写核实来源和失效日期。")
+        if self.action != "approve" and (self.valid_through is not None or self.evidence_url is not None):
+            raise ValueError("失效日期和证据链接只在发布时填写。")
+        return self
+
+
+class ReviewEvent(BaseModel):
+    action: Literal["approve", "reject", "revoke"]
+    reason: str
+    reviewed_at: datetime
+    evidence_url: HttpUrl | None = None
+    valid_through: date | None = None
+
+
+class ReviewEntry(RouteFeedbackReceipt):
+    route_id: RouteId
+    route_name: str
+    revision: int
+    kind: FeedbackKind
+    note: str
+    geometry: list[Point]
+    valid_from: date | None
+    valid_through: date | None
+    expired: bool
+    audit: list[ReviewEvent]
+
+
+class RoadNotice(BaseModel):
+    id: str
+    kind: FeedbackKind
+    summary: str
+    evidence_url: HttpUrl
+    valid_from: date
+    valid_through: date
 
 
 class ItineraryUpdate(Input):

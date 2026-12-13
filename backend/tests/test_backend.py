@@ -1,4 +1,5 @@
 
+from datetime import datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -27,7 +28,7 @@ def database(tmp_path):
 
 @pytest.fixture
 def client(database):
-    with TestClient(create_app(Settings(database, BACKEND_DIR.parent))) as test_client:
+    with TestClient(create_app(Settings(database, BACKEND_DIR.parent, "test-review-token"))) as test_client:
         original = load_curated(BACKEND_DIR / "data/seeds/original_routes.json")
         import_routes(test_client.app.state.engine, [route for route in original if route.source_kind == "demo"])
         yield test_client
@@ -36,6 +37,7 @@ def client(database):
 def test_standalone_api(database):
     with TestClient(create_app(Settings(database, None))) as client:
         assert client.get("/").status_code == 404
+        assert client.get("/api/route-feedback/review").status_code == 503
         routes = client.get("/api/routes", params={"region": "武汉东湖"}).json()
         assert len([route for route in routes if not route["is_catalog_segment"]]) == 11
         assert len([route for route in routes if route["is_catalog_segment"]]) == 86
@@ -174,13 +176,70 @@ def test_east_lake_real_two_day_plan_saves_and_reopens(client):
     assert client.get("/api/itineraries/" + itinerary["id"]).json() == itinerary
 
 
+def test_liangzi_two_day_route_uses_camping_or_lodging_and_original_limits(client):
+    preferences = dict(PREFERENCES, region="武汉江夏梁子湖", days=2, limit=5)
+    route = None
+    for mode, night in [("heavy", "橙一营地"), ("light", "畈小穗民宿")]:
+        request = dict(preferences, mode=mode)
+        response = client.post("/api/recommendations", json=request)
+        assert response.status_code == 200
+        [plan] = response.json()
+        if route is not None:
+            assert plan["route_id"] == route
+            assert plan["peak_minutes"] < heavy_minutes
+        else:
+            heavy_minutes = plan["peak_minutes"]
+        route = plan["route_id"]
+        first, second = plan["days"]
+        assert night in first["night"] and second["night"] is None
+        assert first["end"] == second["start"]
+        assert all(0 < day["distance_meters"] <= 5000 for day in plan["days"])
+        assert all(day["ascent_meters"] is not None for day in plan["days"])
+        assert client.post("/api/recommendations", json=dict(request, limit=2)).json() == []
+        result = client.post("/api/recommendations?explain=true", json=dict(request, limit=2)).json()
+        assert result["plans"] == [] and result["diagnostics"]["over_limit"] == 1
+        result = client.post("/api/recommendations?explain=true", json=dict(request, days=3)).json()
+        assert result["diagnostics"]["insufficient_overnights"] == 1
+    indexed = client.get(f"/api/routes/{route}/map").json()
+    assert indexed["track_version"] and indexed["segments"][0][-1] == indexed["segments"][1][0]
+
+
+def test_two_day_closure_is_checked_on_the_day_the_segment_is_walked(client):
+    from app.services.feedback import CHINA_TIME
+
+    today = datetime.now(CHINA_TIME).date()
+    tomorrow = today + timedelta(days=1)
+    route_id = "jiangxia-liangzi-chengyi-two-days"
+    track = client.get(f"/api/routes/{route_id}/map").json()
+    section = dict(track_version=track["track_version"], segment_index=1, start_edge=0, end_edge=1)
+    first = dict(PREFERENCES, region="武汉江夏梁子湖", days=2, limit=8, date=today.isoformat())
+    headers = {"Authorization": "Bearer test-review-token"}
+    def count_plans():
+        return len(client.post("/api/recommendations", json=first).json())
+
+    def publish(through):
+        saved = client.post("/api/route-feedback", json=dict(
+            request_id=str(uuid4()), route_id=route_id, section=section, kind="closure",
+        )).json()
+        response = client.post(f"/api/route-feedback/review/{saved['id']}", headers=headers, json=dict(
+            revision=1, action="approve", reason="核对第二天路段", evidence_url="https://example.org/closure",
+            valid_through=through.isoformat(),
+        ))
+        assert response.status_code == 200
+
+    publish(today)
+    assert count_plans() == 1
+    publish(tomorrow)
+    assert count_plans() == 0
+
+
 def test_migration_backfills_weather_and_preserves_old_saved_plan(database):
     from alembic import command
     from alembic.config import Config
 
     from app.persistence.models import ItineraryRow
-    from app.schemas import PlanRequest
-    from app.services.itinerary import save
+    from app.domain.planner import ItineraryPlanner, Preferences
+    from app.services.recommendation import describe
 
     engine = database_engine(database)
     config = Config(str(BACKEND_DIR / "alembic.ini"))
@@ -191,15 +250,15 @@ def test_migration_backfills_weather_and_preserves_old_saved_plan(database):
         route = before.model_copy(update={"weather_point": None})
         import_routes(engine, [route])
         preferences = dict(PREFERENCES, region="武汉东湖", days=1, mode="light", limit=10)
+        planner = ItineraryPlanner(route, Preferences.model_validate(preferences))
+        plan = describe(planner, planner.plan(), False)
+        itinerary_id = uuid4().hex
         with Session(engine) as session:
-            entry = save(session, PlanRequest(route_id=route.id, preferences=preferences))
-            row = session.get(ItineraryRow, entry.id)
-            old_plan = row.plan
+            old_plan = plan.model_dump(mode="json", exclude={"route", "road_notices"})
             for day in old_plan["days"]:
                 day.pop("rough")
-            row.plan = dict(old_plan)
-            from sqlalchemy.orm.attributes import flag_modified
-            flag_modified(row, "plan")
+            session.add(ItineraryRow(id=itinerary_id, route_id=route.id,
+                                     route_snapshot=route.model_dump(mode="json"), plan=old_plan))
             session.commit()
     finally:
         engine.dispose()
@@ -207,9 +266,9 @@ def test_migration_backfills_weather_and_preserves_old_saved_plan(database):
     with TestClient(create_app(Settings(database, None))) as client:
         current = client.get(f"/api/routes/{route.id}").json()
         assert current["weather_point"] == before.weather_point.model_dump()
-        saved = client.get(f"/api/itineraries/{entry.id}").json()["plan"]
+        saved = client.get(f"/api/itineraries/{itinerary_id}").json()["plan"]
         assert saved["route"]["weather_point"] == current["weather_point"]
-        assert saved["days"][0]["distance_meters"] == entry.plan.days[0].distance_meters
+        assert saved["days"][0]["distance_meters"] == plan.days[0].distance_meters
         assert saved["days"][0]["rough"] is False
 
 
@@ -363,6 +422,71 @@ def test_avoidance_removes_shared_edges_and_replaces_saved_trip(client, database
             assert len(row.details["osm_node_ids"]) == 2
     finally:
         engine.dispose()
+
+
+def test_review_authorization_expiry_and_revocation_control_shared_routes(client):
+    from app.services.feedback import CHINA_TIME
+
+    auth = {"Authorization": "Bearer test-review-token"}
+    review = "/api/route-feedback/review"
+    assert client.get(review).status_code == 401
+    assert client.get("/review").status_code == 200
+    today = datetime.now(CHINA_TIME).date()
+    route_id = "od-bafen-east-bafen-ridge-1"
+    alternative = "od-bafen-east-bafen-ridge-2"
+    url = "/api/recommendations?start_id=bafen-east&end_id=bafen-ridge"
+    prefs = dict(PREFERENCES, region="武汉江夏三山", mode="light", days=1, limit=8, date=today.isoformat())
+    track = client.get(f"/api/routes/{route_id}/map").json()
+    section = dict(track_version=track["track_version"], segment_index=0, start_edge=38, end_edge=39)
+    saved = client.post("/api/itineraries", json={"route_id": route_id, "preferences": prefs}).json()
+    saved_url = "/api/itineraries/" + saved["id"]
+
+    def submit(kind):
+        submission = dict(request_id=str(uuid4()), route_id=route_id, section=section, kind=kind, note="用户原始说明")
+        response = client.post("/api/route-feedback", json=submission)
+        assert response.status_code == 201
+        return response.json()["id"]
+
+    def recommend(date=today):
+        return client.post(url, json=dict(prefs, date=date.isoformat())).json()
+
+    rejected = submit("closure")
+    assert len(recommend()) == 3
+    assert client.post(f"{review}/{rejected}", headers=auth, json=dict(
+        revision=1, action="reject", reason="审核后确认未封闭",
+    )).json()["status"] == "rejected"
+    assert len(recommend()) == 3
+    report = submit("closure")
+    approval = dict(revision=1, action="approve", reason="审核后的公告说明", evidence_url="https://example.org/notice",
+                    valid_through=today.isoformat())
+    assert client.post(f"{review}/{report}", headers=auth, json=dict(
+        approval, valid_through=(today - timedelta(days=1)).isoformat(),
+    )).status_code == 422
+    assert client.post(f"{review}/{report}", json=approval).status_code == 401
+    published = client.post(f"{review}/{report}", headers=auth, json=approval)
+    assert published.status_code == 200
+    assert published.json()["revision"] == 2
+    assert [plan["route_id"] for plan in recommend()] == [alternative]
+    assert client.post(url + "&explain=true", json=prefs).json()["diagnostics"]["closed"] == 2
+    reverse = client.post("/api/recommendations?start_id=bafen-ridge&end_id=bafen-east", json=prefs).json()
+    assert len(reverse) == 1
+    assert len(recommend(today + timedelta(days=1))) == 3
+    notice = client.get(saved_url).json()["plan"]["road_notices"][0]
+    assert notice["summary"] == approval["reason"]
+    assert notice["valid_through"] == today.isoformat()
+    assert client.post("/api/itineraries", json={"route_id": route_id, "preferences": prefs}).status_code == 422
+    revoke = dict(revision=2, action="revoke", reason="来源更正，撤回原公告")
+    assert client.post(f"{review}/{report}", headers=auth, json=dict(revoke, revision=1)).status_code == 409
+    result = client.post(f"{review}/{report}", headers=auth, json=revoke).json()
+    assert [event["action"] for event in result["audit"]] == ["approve", "revoke"]
+    assert len(recommend()) == 3
+    assert client.get(saved_url).json()["plan"]["road_notices"] == []
+
+    construction = submit("construction")
+    assert client.post(f"{review}/{construction}", headers=auth, json=approval).status_code == 200
+    visible = recommend()
+    assert len(visible) == 3
+    assert next(plan for plan in visible if plan["route_id"] == route_id)["road_notices"][0]["kind"] == "construction"
 
 
 def test_regions_and_wudang_same_endpoint_routes(client):
