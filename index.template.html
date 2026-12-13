@@ -9,7 +9,30 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header class="topbar"><div class="wrap bar"><button type="button" class="brand nav-button" data-screen="settings"><span class="mark" aria-hidden="true">↗</span> 徒步行程规划</button><button type="button" class="nav-button" data-screen="saved">我的行程</button></div></header>
+  <header class="topbar"><div class="wrap bar">
+    <button type="button" class="brand nav-button" data-screen="settings"><span class="mark" aria-hidden="true">↗</span> 徒步行程规划</button>
+    <nav class="account-nav" aria-label="账户与行程">
+      <button type="button" class="nav-button" data-screen="saved">我的行程</button>
+      <a href="/review" id="review-link" hidden>路况审核</a>
+      <span id="account-name" class="hint" hidden></span>
+      <button type="button" class="nav-button" id="open-login" hidden>登录 / 注册</button>
+      <button type="button" class="nav-button" id="logout" hidden>退出</button>
+    </nav>
+  </div></header>
+  <dialog id="account-dialog" class="panel" aria-labelledby="account-title">
+    <h2 id="account-title">登录</h2>
+    <form id="account-form">
+      <label>用户名<input name="username" required pattern="[A-Za-z0-9_]{3,32}" autocomplete="username"></label>
+      <label>密码<input name="password" type="password" required maxlength="128" autocomplete="current-password"></label>
+      <p id="account-error" role="status" class="field-error"></p>
+      <div class="actions">
+        <button type="submit" id="account-submit" class="primary">登录</button>
+        <button type="button" id="account-switch">注册新账号</button>
+        <button type="button" id="close-login">返回</button>
+      </div>
+    </form>
+  </dialog>
+  <p id="account-status" role="status" class="wrap field-error" hidden></p>
   <main class="wrap content">
     <section class="screen" id="settings-screen" aria-labelledby="intro-heading">
       <div class="intro">

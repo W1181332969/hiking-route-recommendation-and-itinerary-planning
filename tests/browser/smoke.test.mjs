@@ -14,7 +14,7 @@ function startServer(database) {
     backend, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python',
   );
   const child = spawn(python, ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', '0'], {
-    cwd: backend, env: { ...process.env, HIKING_DB_PATH: database, HIKING_REVIEW_TOKEN: 'browser-review-test-token' },
+    cwd: backend, env: { ...process.env, HIKING_DB_PATH: database, HIKING_ADMIN_PASSWORD: 'browser-admin-test-password' },
   });
   const url = new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('本地测试后端未启动')), 25000);
@@ -47,7 +47,9 @@ test('HTTP demo recovers startup, compares maps, and submits and reviews feedbac
     await page.route(address + '/**', async (route) => {
       const target = new URL(route.request().url());
       target.host = local.host;
-      await route.fulfill({ response: await route.fetch({ url: target.href }) });
+      const headers = await route.request().allHeaders();
+      headers.host = new URL(address).host;
+      await route.fulfill({ response: await route.fetch({ url: target.href, headers }) });
     });
     await page.route('https://tile.openstreetmap.org/**', (request) => request.abort());
     await page.route('https://api.open-meteo.com/**', (request) => request.abort());
@@ -56,6 +58,12 @@ test('HTTP demo recovers startup, compares maps, and submits and reviews feedbac
     await page.getByText('当前地址没有可用的地区接口', { exact: false }).waitFor();
     await page.unroute('**/api/regions');
     await page.getByRole('button', { name: '重新加载地区' }).click();
+    await page.getByRole('button', { name: '登录 / 注册' }).click();
+    await page.getByRole('button', { name: '注册新账号' }).click();
+    await page.getByLabel('用户名').fill('demo_hiker');
+    await page.getByLabel('密码', { exact: true }).fill('browser-hiker-password');
+    await page.getByRole('button', { name: '注册并登录' }).click();
+    await page.getByText('demo_hiker', { exact: true }).waitFor();
 
     const region = page.getByRole('combobox', { name: '候选区域', exact: true });
     const start = page.getByRole('combobox', { name: '起点', exact: true });
@@ -215,11 +223,14 @@ test('HTTP demo recovers startup, compares maps, and submits and reviews feedbac
     }
 
     await page.goto(address + '/review');
-    await page.getByLabel('审核口令').fill('wrong');
-    await page.getByRole('button', { name: '读取反馈' }).click();
-    await page.getByText('审核口令无效。').waitFor();
-    await page.getByLabel('审核口令').fill('browser-review-test-token');
-    await page.getByRole('button', { name: '读取反馈' }).click();
+    await page.getByText('只有管理员可以审核路况。', { exact: false }).waitFor();
+    await page.getByRole('link', { name: '返回徒步规划' }).click();
+    await page.getByRole('button', { name: '退出' }).click();
+    await page.getByRole('button', { name: '登录 / 注册' }).click();
+    await page.getByLabel('用户名').fill('admin');
+    await page.getByLabel('密码', { exact: true }).fill('browser-admin-test-password');
+    await page.getByRole('button', { name: '登录', exact: true }).click();
+    await page.getByRole('link', { name: '路况审核' }).click();
     await page.getByText('测试路段施工').waitFor();
     await page.getByLabel('核实说明或驳回、撤销原因').fill('已核对公告');
     await page.getByLabel('核实来源链接').fill('https://example.org/test-notice');

@@ -5,7 +5,7 @@ from app.domain.route import RouteId
 from app.persistence.repositories import RouteRepository
 from app.schemas import EndpointAvailability, Plan, PlanRequest, RecommendationDiagnostics, RecommendationResult, RerouteRequest
 from app.services import recommendation, reroute
-from .dependencies import Database
+from .dependencies import Database, OptionalAccount
 
 router = APIRouter(prefix="/api", tags=["planning"])
 
@@ -23,7 +23,7 @@ def endpoint_pairs(region: str, session: Database) -> list[EndpointAvailability]
 
 @router.post("/recommendations")
 def recommend(
-    preferences: Preferences, session: Database, include_catalog: bool = False,
+    preferences: Preferences, session: Database, account: OptionalAccount, include_catalog: bool = False,
     start_id: RouteId | None = None, end_id: RouteId | None = None, catalog_only: bool = False,
     explain: bool = False,
 ) -> list[Plan] | RecommendationResult:
@@ -37,15 +37,15 @@ def recommend(
     diagnostics = RecommendationDiagnostics() if explain else None
     plans = recommendation.recommend(
         session, preferences, include_catalog=include_catalog, endpoints=endpoints, catalog_only=catalog_only,
-        diagnostics=diagnostics,
+        diagnostics=diagnostics, owner_id=account.id if account else None,
     )
     return RecommendationResult(plans=plans, diagnostics=diagnostics) if diagnostics is not None else plans
 
 
 @router.post("/plans/preview")
-def preview(request: PlanRequest, session: Database) -> Plan:
+def preview(request: PlanRequest, session: Database, account: OptionalAccount) -> Plan:
     try:
-        return recommendation.preview(session, request)[1]
+        return recommendation.preview(session, request, account.id if account else None)[1]
     except recommendation.RouteNotFound as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
     except ValueError as error:
@@ -53,11 +53,12 @@ def preview(request: PlanRequest, session: Database) -> Plan:
 
 
 @router.post("/plans/reroute")
-def reroute_plan(request: RerouteRequest, session: Database) -> list[Plan]:
+def reroute_plan(request: RerouteRequest, session: Database, account: OptionalAccount) -> list[Plan]:
     route = RouteRepository(session).get(request.route_id)
     if route is None:
         raise HTTPException(404, "路线不存在。")
     try:
-        return [plan for _, plan in reroute.choices(session, route, request.preferences, request.section)]
+        owner_id = account.id if account else None
+        return [plan for _, plan in reroute.choices(session, route, request.preferences, request.section, owner_id)]
     except ValueError as error:
         raise HTTPException(422, detail=str(error)) from error

@@ -38,8 +38,9 @@ def recommend(
     session: Session, preferences: Preferences, *, include_catalog: bool = False,
     endpoints: tuple[str, str] | None = None, catalog_only: bool = False,
     diagnostics: RecommendationDiagnostics | None = None,
+    owner_id: str | None = None,
 ) -> list[Plan]:
-    completed = completed_route_ids(session)
+    completed = completed_route_ids(session, owner_id)
     reports = road_conditions.published(session, preferences)
     results = []
     routes = RouteRepository(session).list(
@@ -70,7 +71,7 @@ def recommend(
     return sorted(results, key=lambda plan: (plan.route.is_catalog_segment, uncertain(plan), plan.score, plan.route_id))
 
 
-def preview(session: Session, request: PlanRequest) -> tuple[Route, Plan]:
+def preview(session: Session, request: PlanRequest, owner_id: str | None = None) -> tuple[Route, Plan]:
     route = RouteRepository(session).get(request.route_id)
     if route is None:
         raise RouteNotFound("路线不存在。")
@@ -82,4 +83,4 @@ def preview(session: Session, request: PlanRequest) -> tuple[Route, Plan]:
         raise ValueError("路线不满足当前的区域、天数、每日上限、过夜或已核实的通行条件。")
     for change in request.camp_changes:
         days = planner.change_camp(days, change.day_index, change.node_index)
-    return route, describe(planner, days, route.id in completed_route_ids(session), conditions)
+    return route, describe(planner, days, route.id in completed_route_ids(session, owner_id), conditions)

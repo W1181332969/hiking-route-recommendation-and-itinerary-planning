@@ -1,6 +1,6 @@
 import { estimateLabel, paginateCandidates } from './candidates.mjs';
 import { capacity, equipment, isCalendarDate, modeLabel } from './equipment.mjs';
-import { getSaved, listSaved, loadEndpointPairs, loadRegions, previewPlan, recommendRoutes, savePlan, updateSaved } from './api.mjs';
+import { getAccount, getSaved, listSaved, loadEndpointPairs, loadRegions, logIn, logOut, previewPlan, recommendRoutes, registerAccount, savePlan, updateSaved } from './api.mjs';
 import { closeRouteMap, openComparisonMap, openRouteMap, printMap, routeMapMarkup } from './route-map.mjs';
 import { loadForecast, planDates, sunProtection } from './forecast.mjs';
 
@@ -17,6 +17,85 @@ let candidatePage = 0;
 let displayedCandidates = [];
 let savedEntries = [];
 let page = { screen: 'settings' };
+let account = null;
+let registering = false;
+const accountForm = $('#account-form');
+const accountDialog = $('#account-dialog');
+const loginTarget = new URLSearchParams(window.location.search).get('login');
+
+function setAccount(value) {
+  account = value;
+  $('#open-login').hidden = Boolean(account);
+  $('#logout').hidden = !account;
+  $('#account-name').hidden = !account;
+  $('#account-name').textContent = account ? account.username + (account.role === 'admin' ? ' · 管理员' : '') : '';
+  $('#review-link').hidden = account?.role !== 'admin';
+}
+
+function setAccountMode(register) {
+  registering = register;
+  $('#account-title').textContent = register ? '注册账号' : '登录';
+  $('#account-submit').textContent = register ? '注册并登录' : '登录';
+  $('#account-switch').textContent = register ? '已有账号，去登录' : '注册新账号';
+  accountForm.elements.password.minLength = register ? 12 : 1;
+  accountForm.elements.password.autocomplete = register ? 'new-password' : 'current-password';
+  $('#account-error').textContent = register ? '用户名可用英文字母、数字和下划线，密码至少 12 个字符。' : '';
+}
+
+function openLogin() {
+  if (accountDialog.open) return;
+  accountForm.reset();
+  setAccountMode(false);
+  accountDialog.showModal();
+}
+
+function clearAccount() {
+  setAccount(null);
+  savedEntries = [];
+  archive.replaceChildren();
+  $('#print-sheet').replaceChildren();
+  if (page.saved || page.screen === 'saved') {
+    trip.replaceChildren();
+    const settings = { screen: 'settings', fields: Object.fromEntries(new FormData(form)) };
+    window.history.replaceState({ hikingApiPage: settings }, '');
+    showPage(settings);
+  }
+}
+
+$('#open-login').addEventListener('click', openLogin);
+$('#account-switch').addEventListener('click', () => setAccountMode(!registering));
+$('#close-login').addEventListener('click', () => accountDialog.close());
+accountForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const submit = $('#account-submit');
+  submit.disabled = true;
+  try {
+    const credentials = Object.fromEntries(new FormData(accountForm));
+    setAccount(await (registering ? registerAccount(credentials) : logIn(credentials)));
+    accountForm.reset();
+    accountDialog.close();
+    $('#account-status').hidden = true;
+    if (loginTarget === 'review' && account.role === 'admin') window.location.assign('/review');
+  } catch (error) {
+    $('#account-error').textContent = error.message;
+  } finally {
+    submit.disabled = false;
+  }
+});
+$('#logout').addEventListener('click', async () => {
+  try {
+    await logOut();
+    clearAccount();
+  } catch (error) {
+    $('#account-status').hidden = false;
+    $('#account-status').textContent = error.message;
+  }
+});
+window.addEventListener('hiking-session-expired', () => {
+  clearAccount();
+  openLogin();
+});
+const accountReady = getAccount().then(setAccount).catch(() => setAccount(null));
 let forecastRequest;
 let screenRequest;
 let busyPage;
@@ -392,6 +471,9 @@ function validateDate() {
 }
 
 function showPage(destination) {
+  if ((destination.saved && destination.owner !== account?.id) || (destination.screen === 'saved' && !account)) {
+    destination = { screen: 'settings', fields: Object.fromEntries(new FormData(form)) };
+  }
   closeRouteMap();
   screenRequest?.abort();
   screenRequest = new AbortController();
@@ -414,6 +496,7 @@ function showPage(destination) {
 }
 
 function navigate(destination) {
+  if (destination.saved) destination = { ...destination, owner: account?.id };
   if (page.screen === 'settings') {
     window.history.replaceState({ hikingApiPage: { ...page, fields: Object.fromEntries(new FormData(form)) } }, '');
   }
@@ -423,6 +506,7 @@ function navigate(destination) {
 
 function updatePlan(plan, changes = {}) {
   page = { ...page, plan, ...changes };
+  if (page.saved) page.owner = account?.id;
   window.history.replaceState({ hikingApiPage: page }, '');
   if (plan.route.weatherPoint && (forecastRequest?.key !== forecastKey(plan)
     || Date.now() - forecastRequest.loadedAt > 900000)) void refreshForecast(plan);
@@ -666,7 +750,14 @@ form.addEventListener('submit', (event) => {
   navigate({ screen: 'candidates', fields: Object.fromEntries(new FormData(form)) });
 });
 document.querySelectorAll('[data-screen]').forEach((button) => {
-  button.addEventListener('click', () => {
+  button.addEventListener('click', async () => {
+    if (button.dataset.screen === 'saved') {
+      await accountReady;
+      if (!account) {
+        openLogin();
+        return;
+      }
+    }
     if (button.dataset.screen !== page.screen) navigate({ screen: button.dataset.screen });
   });
 });
@@ -754,6 +845,10 @@ trip.addEventListener('click', (event) => {
     });
   }
   if (action === 'save') {
+    if (!account) {
+      openLogin();
+      return;
+    }
     void performAction(button, '#action-note', async () => {
       const saved = await savePlan(page.plan, page.campChanges, page.saved);
       return () => {
@@ -803,6 +898,7 @@ async function initialize() {
   note.textContent = '';
   try {
     const result = await loadRegions();
+    await accountReady;
     if (!result.length) {
       region.options[0].textContent = '暂无地区';
       note.textContent = '暂无地区数据，请导入路线后重试。';
@@ -819,6 +915,7 @@ async function initialize() {
       else void syncEndpoints();
       window.history.replaceState({ hikingApiPage: page }, '');
     }
+    if (loginTarget === 'review' && !account) openLogin();
   } catch (error) {
     region.options[0].textContent = '地区未加载';
     note.textContent = error.message;

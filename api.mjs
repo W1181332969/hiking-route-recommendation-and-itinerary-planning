@@ -19,10 +19,11 @@ async function request(path, { method = 'GET', body, signal, notFoundMessage } =
     if (!response.ok) {
       if (response.status === 404 && notFoundMessage) throw new Error(notFoundMessage);
       const { detail } = await response.json().catch(() => ({}));
-      if (response.status === 409) throw new Error('行程已在另一处更新，请从「我的行程」重新打开。');
+      if (response.status === 401 && !path.startsWith('/auth/')) globalThis.window?.dispatchEvent(new Event('hiking-session-expired'));
+      if (response.status === 409 && path.startsWith('/itineraries/')) throw new Error('行程已在另一处更新，请从「我的行程」重新打开。');
       throw new Error(typeof detail === 'string' ? detail : '请求失败，请检查出行条件后重试。');
     }
-    return await response.json();
+    return response.status === 204 ? null : await response.json();
   } catch (error) {
     if (timedOut) throw new Error('后端响应超时，请稍后重试。');
     if (error instanceof TypeError) throw new Error('无法连接后端，请确认本地服务正在运行。');
@@ -32,6 +33,11 @@ async function request(path, { method = 'GET', body, signal, notFoundMessage } =
     signal?.removeEventListener('abort', cancel);
   }
 }
+
+export const getAccount = () => request('/auth/me');
+export const logIn = (credentials) => request('/auth/login', { method: 'POST', body: credentials });
+export const registerAccount = (credentials) => request('/auth/register', { method: 'POST', body: credentials });
+export const logOut = () => request('/auth/logout', { method: 'POST' });
 
 export function dayView(day) {
   return {

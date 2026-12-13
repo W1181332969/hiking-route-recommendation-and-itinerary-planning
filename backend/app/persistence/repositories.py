@@ -113,5 +113,9 @@ class RouteRepository:
         return True
 
 
-def completed_route_ids(session: Session) -> set[str]:
-    return set(session.scalars(select(ItineraryRow.route_id).where(ItineraryRow.completed.is_(True))))
+def completed_route_ids(session: Session, owner_id: str | None) -> set[str]:
+    if owner_id is None:
+        return set()
+    return set(session.scalars(select(ItineraryRow.route_id).where(
+        ItineraryRow.owner_id == owner_id, ItineraryRow.completed.is_(True),
+    )))

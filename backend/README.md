@@ -73,7 +73,9 @@ uv run --locked --extra osm python -m scripts.build_route_node_catalog data/raw/
 
 重算从原起终点的已有候选中排除所有经过指定路段的方案，再按原时间或距离上限验证。保存的行程在确认换线时会检查当前版本并重新验证替代方案。推荐接口支持 `explain=true`，返回候选数，以及缺过夜点、上限内无法走完和已核实封闭三种筛选原因。
 
-路况反馈提交后为待核实。审核页是 `/review`，需要启动 FastAPI 前在本机设置环境变量 `HIKING_REVIEW_TOKEN`。请自行设置长口令，并通过本机的 HTTP 入口访问。审核接口不从页面持久化口令。反馈支持驳回和撤销，操作记录保存在 SQLite，旧页面的版本冲突会返回 409。
+路况反馈由已登录用户提交，初始状态为待核实。审核页是 `/review`，审核操作需要管理员会话。反馈支持驳回和撤销，操作记录保存在 SQLite，旧页面的版本冲突会返回 409。
+
+首次设置 `HIKING_ADMIN_PASSWORD` 后重启服务即可创建 `admin` 账户。Linux 可以用 `read -rs HIKING_ADMIN_PASSWORD; export HIKING_ADMIN_PASSWORD` 交互输入。管理员创建后通过数据库验证登录，旧的共享审核口令已由管理员登录替代。新行程和反馈归属当前账户，历史无主行程在管理员初始化时归到 `admin`。注册保留 `admin` 用户名、普通账户没有审核权限。
 
 发布需填写核实来源与截止日，有效期按北京时间计算并包含截止当天。只有已核实的封闭会按 OSM 共用路段影响每日规划、备选或新存档。施工等其他核实信息显示为提示。已存行程保留原快照，重新打开时展示与该行程日期相关的已核实路况。无可匹配轨迹的路线目前只能按原有资料规划。
 
@@ -120,6 +122,7 @@ uv run --locked --extra osm --extra elevation python -m scripts.build_elevation_
 | 预览换营地 | `POST /api/plans/preview` 或 `POST /api/itineraries/{id}/preview` |
 | 预览避让方案 | `POST /api/plans/reroute` 或 `POST /api/itineraries/{id}/reroute` |
 | 提交路况反馈 | `POST /api/route-feedback`，返回反馈编号和待核实状态 |
+| 账户与会话 | `POST /api/auth/register`、`POST /api/auth/login`、`GET /api/auth/me`、`POST /api/auth/logout` |
 | 保存与读取 | `POST /api/itineraries`、`GET /api/itineraries`、`GET /api/itineraries/{id}` |
 | 更新营地、替换路线或标记完成 | `PATCH /api/itineraries/{id}`，提交当前 `revision` |
 | 路线资料 | `GET /api/routes` 返回摘要，`GET /api/routes/{id}` 返回完整资料。 |
@@ -135,7 +138,7 @@ uv run --locked --extra osm --extra elevation python -m scripts.build_elevation_
 | 数据一致性 | 路线导入使用事务，校验路段顺序及轨迹端点。行程更新检查版本号，路线或轨迹修改后，旧行程继续使用保存时的快照。 |
 | 可用性 | 健康检查验证数据库连接，浏览器请求有超时提示。公网底图不可用时，可继续缩放已入库的轨迹。缺少坐标时展示文字提示。 |
 | 兼容性 | 用 Chromium 验证宽度 390 px 与桌面操作。地图库 Leaflet 1.9.4 随项目提供，底图只在打开地图时按视口请求。 [Leaflet](https://leafletjs.com/) · [OpenStreetMap 瓦片政策](https://operations.osmfoundation.org/policies/tiles/) |
-| 安全与范围 | 服务按本地入口启动，接口验证日期、行程天数及每日上限。当前 SQLite 存档适用于同一个本地实例。用户认证、权限隔离和生产级压测尚未纳入课程版本。 |
+| 安全与范围 | 密码使用带独立盐的 scrypt，随机会话凭据只保存摘要，浏览器通过 HttpOnly Cookie 发送。写入接口检查请求来源，登录和注册有单进程限流。后端校验行程归属与审核角色。公网账号演示应使用 HTTPS，跨进程限流和生产级压测尚未覆盖。 |
 
 启动服务后可用下列命令复测本地接口响应：
 

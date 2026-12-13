@@ -125,7 +125,6 @@ details button { margin-top: 5px; }
 .route-adjustment select, .route-adjustment textarea { width: 100%; }
 .route-adjustment #run-reroute, .route-adjustment details { margin-top: 10px; }
 .route-adjustment #reroute-result { padding: 10px 12px; background: #edf4ee; border-radius: 8px; }
-
 /* Shared input sizing, including controls outside the main form. */
 .place, .candidate-filters label, .map-picker {
   min-width: 0; display: grid; align-content: start; gap: 6px;
@@ -223,3 +222,6 @@ select, input { min-width: 0; }
   #print-sheet figcaption, #print-sheet footer { font-size: 8pt; margin-top: 4pt; color: #425b50; }
   #print-sheet footer { border-top: 1px solid var(--border); padding-top: 5pt; }
 }
+.account-nav { display: flex; align-items: center; justify-content: flex-end; gap: 0.65rem; flex-wrap: wrap; }
+#account-dialog { width: min(90vw, 420px); }
+#account-dialog::backdrop { background: rgb(0 24 14 / 45%); }

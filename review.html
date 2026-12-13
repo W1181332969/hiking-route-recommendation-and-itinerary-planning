@@ -13,8 +13,9 @@
   <main class="wrap content">
     <section class="panel">
       <h1>路况反馈审核</h1>
-      <form id="review-access">
-        <label>审核口令<input name="token" type="password" required autocomplete="off"></label>
+      <p id="review-account"></p>
+      <a href="/?login=review" id="review-login" hidden>登录管理员账号</a>
+      <form id="review-access" hidden>
         <label>反馈状态<select name="status">
           <option value="pending">待核实</option><option value="approved">已发布或到期</option>
           <option value="rejected">已驳回</option><option value="revoked">已撤销</option>

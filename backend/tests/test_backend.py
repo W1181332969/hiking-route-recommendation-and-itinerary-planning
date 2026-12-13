@@ -4,6 +4,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import JSON, column, table
 from sqlalchemy.orm import Session
 
 from app.config import BACKEND_DIR, Settings
@@ -19,6 +20,7 @@ PREFERENCES = {
     "mode": "heavy", "unit": "km", "limit": 15,
 }
 PLAN = {"route_id": "qingxi", "preferences": PREFERENCES}
+ADMIN = {"username": "admin", "password": "test-admin-password"}
 
 
 @pytest.fixture
@@ -28,16 +30,17 @@ def database(tmp_path):
 
 @pytest.fixture
 def client(database):
-    with TestClient(create_app(Settings(database, BACKEND_DIR.parent, "test-review-token"))) as test_client:
+    with TestClient(create_app(Settings(database, BACKEND_DIR.parent, ADMIN["password"]))) as test_client:
         original = load_curated(BACKEND_DIR / "data/seeds/original_routes.json")
         import_routes(test_client.app.state.engine, [route for route in original if route.source_kind == "demo"])
+        assert test_client.post("/api/auth/login", json=ADMIN).status_code == 200
         yield test_client
 
 
 def test_standalone_api(database):
     with TestClient(create_app(Settings(database, None))) as client:
         assert client.get("/").status_code == 404
-        assert client.get("/api/route-feedback/review").status_code == 503
+        assert client.get("/api/route-feedback/review").status_code == 401
         routes = client.get("/api/routes", params={"region": "武汉东湖"}).json()
         assert len([route for route in routes if not route["is_catalog_segment"]]) == 11
         assert len([route for route in routes if route["is_catalog_segment"]]) == 86
@@ -45,6 +48,51 @@ def test_standalone_api(database):
         assert client.get("/api/routes/shuxiang").json()["segments"][0]["ascent_meters"] is None
         assert client.get("/api/routes/qingxi").status_code == 404
         assert client.get("/api/routes/missing").status_code == 404
+
+
+def test_accounts_isolate_itineraries_and_restrict_review(client, database):
+    anonymous = TestClient(client.app)
+    alice = TestClient(client.app)
+    bob = TestClient(client.app)
+    registration = {"username": "Alice", "password": "test-alice-password"}
+    assert anonymous.get("/api/itineraries").status_code == 401
+    assert anonymous.post("/api/auth/register", json={**registration, "username": "ADMIN"}).status_code == 409
+    assert anonymous.post("/api/auth/register", json={**registration, "role": "admin"}).status_code == 422
+    invalid = anonymous.post("/api/auth/login", json={"username": "alice", "password": "secret" * 50})
+    assert invalid.status_code == 422 and "secret" not in invalid.text
+    assert anonymous.post("/api/auth/register", headers={"Origin": "https://elsewhere.invalid"}, json=registration).status_code == 403
+    response = alice.post("/api/auth/register", json=registration)
+    assert response.status_code == 201
+    assert response.json()["role"] == "user" and "password_hash" not in response.json()
+    assert "HttpOnly" in response.headers["set-cookie"]
+    assert alice.get("/api/auth/me").json()["username"] == "alice"
+    assert bob.post("/api/auth/register", json=registration).status_code == 409
+    assert bob.post("/api/auth/register", json={**registration, "username": "bob"}).status_code == 201
+    itinerary = alice.post("/api/itineraries", json=PLAN).json()
+    path = "/api/itineraries/" + itinerary["id"]
+    assert alice.get(path).status_code == 200
+    assert bob.get("/api/itineraries").json() == []
+    assert bob.get(path).status_code == bob.get(path + "/map").status_code == 404
+    assert bob.patch(path, json={"revision": 1, "completed": True}).status_code == 404
+    assert bob.post(path + "/preview", json={"revision": 1, "camp_changes": [{"day_index": 0, "node_index": 1}]}).status_code == 404
+    assert client.get(path).status_code == 404
+    assert alice.get("/api/route-feedback/review").status_code == 403
+    assert client.get("/api/route-feedback/review").status_code == 200
+    cookie = alice.cookies.get("hiking_session")
+    assert alice.post("/api/auth/logout").status_code == 204
+    alice.cookies.set("hiking_session", cookie)
+    assert alice.get("/api/itineraries").status_code == 401
+
+    from sqlalchemy import select
+    from app.persistence.models import AccountRow
+
+    engine = database_engine(database)
+    try:
+        with Session(engine) as session:
+            row = session.scalar(select(AccountRow).where(AccountRow.username == "alice"))
+            assert registration["password"] not in row.password_hash
+    finally:
+        engine.dispose()
 
 
 def test_frontend_reads_new_routes_through_api(client, database):
@@ -135,6 +183,7 @@ def test_camp_preview_save_reopen_and_completion(client, database):
     finally:
         engine.dispose()
     with TestClient(create_app(Settings(database, None))) as reopened:
+        assert reopened.post("/api/auth/login", json=ADMIN).status_code == 200
         assert reopened.get("/api/routes/qingxi").json()["name"] == "更新后的青溪岭"
         assert reopened.get(url).json() == completed
 
@@ -213,7 +262,6 @@ def test_two_day_closure_is_checked_on_the_day_the_segment_is_walked(client):
     track = client.get(f"/api/routes/{route_id}/map").json()
     section = dict(track_version=track["track_version"], segment_index=1, start_edge=0, end_edge=1)
     first = dict(PREFERENCES, region="武汉江夏梁子湖", days=2, limit=8, date=today.isoformat())
-    headers = {"Authorization": "Bearer test-review-token"}
     def count_plans():
         return len(client.post("/api/recommendations", json=first).json())
 
@@ -221,7 +269,7 @@ def test_two_day_closure_is_checked_on_the_day_the_segment_is_walked(client):
         saved = client.post("/api/route-feedback", json=dict(
             request_id=str(uuid4()), route_id=route_id, section=section, kind="closure",
         )).json()
-        response = client.post(f"/api/route-feedback/review/{saved['id']}", headers=headers, json=dict(
+        response = client.post(f"/api/route-feedback/review/{saved['id']}", json=dict(
             revision=1, action="approve", reason="核对第二天路段", evidence_url="https://example.org/closure",
             valid_through=through.isoformat(),
         ))
@@ -237,7 +285,6 @@ def test_migration_backfills_weather_and_preserves_old_saved_plan(database):
     from alembic import command
     from alembic.config import Config
 
-    from app.persistence.models import ItineraryRow
     from app.domain.planner import ItineraryPlanner, Preferences
     from app.services.recommendation import describe
 
@@ -257,13 +304,16 @@ def test_migration_backfills_weather_and_preserves_old_saved_plan(database):
             old_plan = plan.model_dump(mode="json", exclude={"route", "road_notices"})
             for day in old_plan["days"]:
                 day.pop("rough")
-            session.add(ItineraryRow(id=itinerary_id, route_id=route.id,
-                                     route_snapshot=route.model_dump(mode="json"), plan=old_plan))
+            legacy = table("itineraries", column("id"), column("route_id"), column("revision"), column("completed"),
+                           column("route_snapshot", JSON), column("plan", JSON))
+            session.execute(legacy.insert().values(id=itinerary_id, route_id=route.id, revision=1, completed=False,
+                                                   route_snapshot=route.model_dump(mode="json"), plan=old_plan))
             session.commit()
     finally:
         engine.dispose()
 
-    with TestClient(create_app(Settings(database, None))) as client:
+    with TestClient(create_app(Settings(database, None, ADMIN["password"]))) as client:
+        assert client.post("/api/auth/login", json=ADMIN).status_code == 200
         current = client.get(f"/api/routes/{route.id}").json()
         assert current["weather_point"] == before.weather_point.model_dump()
         saved = client.get(f"/api/itineraries/{itinerary_id}").json()["plan"]
@@ -427,9 +477,9 @@ def test_avoidance_removes_shared_edges_and_replaces_saved_trip(client, database
 def test_review_authorization_expiry_and_revocation_control_shared_routes(client):
     from app.services.feedback import CHINA_TIME
 
-    auth = {"Authorization": "Bearer test-review-token"}
     review = "/api/route-feedback/review"
-    assert client.get(review).status_code == 401
+    anonymous = TestClient(client.app)
+    assert anonymous.get(review).status_code == 401
     assert client.get("/review").status_code == 200
     today = datetime.now(CHINA_TIME).date()
     route_id = "od-bafen-east-bafen-ridge-1"
@@ -452,18 +502,18 @@ def test_review_authorization_expiry_and_revocation_control_shared_routes(client
 
     rejected = submit("closure")
     assert len(recommend()) == 3
-    assert client.post(f"{review}/{rejected}", headers=auth, json=dict(
+    assert client.post(f"{review}/{rejected}", json=dict(
         revision=1, action="reject", reason="审核后确认未封闭",
     )).json()["status"] == "rejected"
     assert len(recommend()) == 3
     report = submit("closure")
     approval = dict(revision=1, action="approve", reason="审核后的公告说明", evidence_url="https://example.org/notice",
                     valid_through=today.isoformat())
-    assert client.post(f"{review}/{report}", headers=auth, json=dict(
+    assert client.post(f"{review}/{report}", json=dict(
         approval, valid_through=(today - timedelta(days=1)).isoformat(),
     )).status_code == 422
-    assert client.post(f"{review}/{report}", json=approval).status_code == 401
-    published = client.post(f"{review}/{report}", headers=auth, json=approval)
+    assert anonymous.post(f"{review}/{report}", json=approval).status_code == 401
+    published = client.post(f"{review}/{report}", json=approval)
     assert published.status_code == 200
     assert published.json()["revision"] == 2
     assert [plan["route_id"] for plan in recommend()] == [alternative]
@@ -476,14 +526,14 @@ def test_review_authorization_expiry_and_revocation_control_shared_routes(client
     assert notice["valid_through"] == today.isoformat()
     assert client.post("/api/itineraries", json={"route_id": route_id, "preferences": prefs}).status_code == 422
     revoke = dict(revision=2, action="revoke", reason="来源更正，撤回原公告")
-    assert client.post(f"{review}/{report}", headers=auth, json=dict(revoke, revision=1)).status_code == 409
-    result = client.post(f"{review}/{report}", headers=auth, json=revoke).json()
+    assert client.post(f"{review}/{report}", json=dict(revoke, revision=1)).status_code == 409
+    result = client.post(f"{review}/{report}", json=revoke).json()
     assert [event["action"] for event in result["audit"]] == ["approve", "revoke"]
     assert len(recommend()) == 3
     assert client.get(saved_url).json()["plan"]["road_notices"] == []
 
     construction = submit("construction")
-    assert client.post(f"{review}/{construction}", headers=auth, json=approval).status_code == 200
+    assert client.post(f"{review}/{construction}", json=approval).status_code == 200
     visible = recommend()
     assert len(visible) == 3
     assert next(plan for plan in visible if plan["route_id"] == route_id)["road_notices"][0]["kind"] == "construction"

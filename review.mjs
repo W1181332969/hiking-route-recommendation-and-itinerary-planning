@@ -1,3 +1,5 @@
+import { getAccount } from './api.mjs';
+
 const access = document.querySelector('#review-access');
 const reports = document.querySelector('#reports');
 const status = document.querySelector('#review-status');
@@ -19,10 +21,10 @@ function element(tag, text) {
   return node;
 }
 
-async function request(path, { body, token, signal }) {
+async function request(path, { body, signal }) {
   const response = await fetch('/api/route-feedback/review' + path, {
     method: body ? 'POST' : 'GET',
-    headers: { Authorization: 'Bearer ' + token, ...(body && { 'Content-Type': 'application/json' }) },
+    headers: body ? { 'Content-Type': 'application/json' } : undefined,
     body: body && JSON.stringify(body), cache: 'no-store',
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(8000)]) : AbortSignal.timeout(8000),
   });
@@ -37,7 +39,7 @@ function field(label, input) {
   return wrapper;
 }
 
-function reviewForm(report, token) {
+function reviewForm(report) {
   const form = element('form');
   const decision = element('select');
   const available = report.status === 'pending' ? ['approve', 'reject'] : ['revoke'];
@@ -74,7 +76,7 @@ function reviewForm(report, token) {
       body.valid_through = end.value;
     }
     try {
-      await request('/' + report.id, { token, body });
+      await request('/' + report.id, { body });
       await load('已' + actions[body.action] + '。');
     } catch (error) {
       message.textContent = error.message;
@@ -85,7 +87,7 @@ function reviewForm(report, token) {
   return form;
 }
 
-function reportCard(report, token) {
+function reportCard(report) {
   const card = element('article');
   card.className = 'panel';
   const first = report.geometry[0];
@@ -121,7 +123,7 @@ function reportCard(report, token) {
     }
     card.append(element('h3', '处理记录'), history);
   }
-  if (report.status === 'pending' || report.status === 'approved') card.append(reviewForm(report, token));
+  if (report.status === 'pending' || report.status === 'approved') card.append(reviewForm(report));
   return card;
 }
 
@@ -129,16 +131,15 @@ async function load(confirmation = '') {
   currentList?.abort();
   const controller = new AbortController();
   currentList = controller;
-  const token = access.elements.token.value.trim();
   reports.replaceChildren();
   back.hidden = forward.hidden = true;
   status.textContent = '正在读取反馈…';
   try {
     const rows = await request('?' + new URLSearchParams({
       status: access.elements.status.value, offset,
-    }), { token, signal: controller.signal });
+    }), { signal: controller.signal });
     if (controller.signal.aborted) return;
-    reports.replaceChildren(...rows.map((report) => reportCard(report, token)));
+    reports.replaceChildren(...rows.map((report) => reportCard(report)));
     back.hidden = offset === 0;
     forward.hidden = rows.length < pageSize;
     status.textContent = confirmation + (rows.length ? '当前页 ' + rows.length + ' 条。' : '当前没有反馈。');
@@ -154,3 +155,25 @@ access.addEventListener('submit', (event) => {
 });
 back.addEventListener('click', () => { offset -= pageSize; void load(); });
 forward.addEventListener('click', () => { offset += pageSize; void load(); });
+
+async function initializeReview() {
+  try {
+    const account = await getAccount();
+    if (!account) {
+      status.textContent = '请先登录管理员账号。';
+      document.querySelector('#review-login').hidden = false;
+      return;
+    }
+    if (account.role !== 'admin') {
+      status.textContent = '只有管理员可以审核路况。请退出普通账号后切换。';
+      return;
+    }
+    document.querySelector('#review-account').textContent = account.username + ' · 管理员';
+    access.hidden = false;
+    await load();
+  } catch (error) {
+    status.textContent = error.message;
+  }
+}
+
+void initializeReview();

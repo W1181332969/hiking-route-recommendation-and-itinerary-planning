@@ -61,8 +61,8 @@ def _adjust(session: Session, row: ItineraryRow, changes: list[CampChange]) -> P
     return describe(planner, days, plan.completed_before, conditions)
 
 
-def preview_saved(session: Session, itinerary_id: str, revision: int, changes: list[CampChange]) -> Plan:
-    row = _get(session, itinerary_id)
+def preview_saved(session: Session, owner_id: str, itinerary_id: str, revision: int, changes: list[CampChange]) -> Plan:
+    row = _get(session, owner_id, itinerary_id)
     if row.revision != revision:
         raise ItineraryConflict("行程已经更新，请重新读取。")
     return _adjust(session, row, changes)
@@ -72,28 +72,29 @@ def _reroute(session: Session, row: ItineraryRow, section: TrackSection) -> list
     if row.completed:
         raise ValueError("已完成的行程保留原路线。")
     route = Route.model_validate(row.route_snapshot)
-    return reroute.choices(session, route, _saved_plan(row).preferences, section)
+    return reroute.choices(session, route, _saved_plan(row).preferences, section, row.owner_id)
 
 
-def preview_reroute(session: Session, itinerary_id: str, revision: int, section: TrackSection) -> list[Plan]:
-    row = _get(session, itinerary_id)
+def preview_reroute(session: Session, owner_id: str, itinerary_id: str, revision: int, section: TrackSection) -> list[Plan]:
+    row = _get(session, owner_id, itinerary_id)
     if row.revision != revision:
         raise ItineraryConflict("行程已经更新，请重新读取。")
     return [plan for _, plan in _reroute(session, row, section)]
 
 
-def _get(session: Session, itinerary_id: str) -> ItineraryRow:
-    row = session.get(ItineraryRow, itinerary_id)
+def _get(session: Session, owner_id: str, itinerary_id: str) -> ItineraryRow:
+    row = session.scalar(select(ItineraryRow).where(ItineraryRow.id == itinerary_id, ItineraryRow.owner_id == owner_id))
     if row is None:
         raise LookupError("行程不存在。")
     return row
 
 
-def save(session: Session, request: PlanRequest) -> SavedItinerary:
-    route, plan = preview(session, request)
+def save(session: Session, owner_id: str, request: PlanRequest) -> SavedItinerary:
+    route, plan = preview(session, request, owner_id)
     row = ItineraryRow(
         id=uuid4().hex,
         route_id=route.id,
+        owner_id=owner_id,
         route_snapshot=route.model_dump(mode="json"),
         plan=plan.model_dump(mode="json", exclude={"route"}),
     )
@@ -104,18 +105,19 @@ def save(session: Session, request: PlanRequest) -> SavedItinerary:
     return response
 
 
-def get(session: Session, itinerary_id: str) -> SavedItinerary:
-    row = _get(session, itinerary_id)
+def get(session: Session, owner_id: str, itinerary_id: str) -> SavedItinerary:
+    row = _get(session, owner_id, itinerary_id)
     plan = _saved_plan(row)
     return _view(row, plan, road_conditions.published(session, plan.preferences))
 
 
-def get_route_snapshot(session: Session, itinerary_id: str) -> Route:
-    return Route.model_validate(_get(session, itinerary_id).route_snapshot)
+def get_route_snapshot(session: Session, owner_id: str, itinerary_id: str) -> Route:
+    return Route.model_validate(_get(session, owner_id, itinerary_id).route_snapshot)
 
 
-def list_saved(session: Session) -> list[SavedItinerary]:
-    rows = [(row, _saved_plan(row)) for row in session.scalars(select(ItineraryRow).order_by(ItineraryRow.id))]
+def list_saved(session: Session, owner_id: str) -> list[SavedItinerary]:
+    query = select(ItineraryRow).where(ItineraryRow.owner_id == owner_id).order_by(ItineraryRow.id)
+    rows = [(row, _saved_plan(row)) for row in session.scalars(query)]
     if not rows:
         return []
     first = min(plan.preferences.date for _, plan in rows)
@@ -124,8 +126,8 @@ def list_saved(session: Session) -> list[SavedItinerary]:
     return [_view(row, plan, reports) for row, plan in rows]
 
 
-def update(session: Session, itinerary_id: str, request: ItineraryUpdate) -> SavedItinerary:
-    row = _get(session, itinerary_id)
+def update(session: Session, owner_id: str, itinerary_id: str, request: ItineraryUpdate) -> SavedItinerary:
+    row = _get(session, owner_id, itinerary_id)
     if row.revision != request.revision:
         raise ItineraryConflict("行程已经更新，请重新读取。")
     if request.replacement is not None:

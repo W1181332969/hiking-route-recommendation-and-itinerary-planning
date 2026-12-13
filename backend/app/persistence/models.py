@@ -6,6 +6,24 @@ class Base(DeclarativeBase):
     pass
 
 
+class AccountRow(Base):
+    __tablename__ = "accounts"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    username: Mapped[str] = mapped_column(String(32), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(128))
+    role: Mapped[str] = mapped_column(String(16))
+
+
+class LoginSessionRow(Base):
+    __tablename__ = "login_sessions"
+    __table_args__ = (Index("ix_login_sessions_expiry", "expires_at"),)
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"))
+    expires_at: Mapped[int]
+
+
 class RouteRow(Base):
     __tablename__ = "routes"
     __table_args__ = (Index("ix_routes_region", "region"),)
@@ -54,10 +72,14 @@ class OvernightRow(Base):
 
 class ItineraryRow(Base):
     __tablename__ = "itineraries"
-    __table_args__ = (Index("ix_itineraries_completed_route", "completed", "route_id"),)
+    __table_args__ = (
+        Index("ix_itineraries_completed_route", "completed", "route_id"),
+        Index("ix_itineraries_owner", "owner_id"),
+    )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     route_id: Mapped[str] = mapped_column(ForeignKey("routes.id", ondelete="RESTRICT"))
+    owner_id: Mapped[str | None] = mapped_column(ForeignKey("accounts.id", ondelete="RESTRICT"))
     revision: Mapped[int] = mapped_column(default=1)
     completed: Mapped[bool] = mapped_column(default=False)
     route_snapshot: Mapped[dict] = mapped_column(JSON)
@@ -70,6 +92,7 @@ class RouteFeedbackRow(Base):
     __table_args__ = (Index("ix_route_feedback_active", "status", "valid_through"),)
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    reporter_id: Mapped[str | None] = mapped_column(ForeignKey("accounts.id", ondelete="RESTRICT"))
     created_at: Mapped[str] = mapped_column(String(40))
     status: Mapped[str] = mapped_column(String(16))
     details: Mapped[dict] = mapped_column(JSON)

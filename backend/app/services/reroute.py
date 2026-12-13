@@ -10,7 +10,7 @@ from .track_sections import edges, indexed_track, require_track
 
 
 def choices(
-    session: Session, original: Route, preferences: Preferences, section: TrackSection
+    session: Session, original: Route, preferences: Preferences, section: TrackSection, owner_id: str | None = None,
 ) -> list[tuple[Route, Plan]]:
     if preferences.days != 1 or preferences.region != original.region or original.endpoint_pair is None:
         raise ValueError("避让重算支持指定起终点的单日路线。")
@@ -19,7 +19,7 @@ def choices(
     candidates = RouteRepository(session).list(
         original.region, endpoints=(pair.start_id, pair.end_id), include_catalog=False
     )
-    completed = completed_route_ids(session)
+    completed = completed_route_ids(session, owner_id)
     reports = road_conditions.published(session, preferences)
     results = []
     for route in candidates:

@@ -78,14 +78,14 @@ def review(session: Session, report_id: str, decision: ReviewDecision) -> Review
     return result
 
 
-def record(session: Session, request: RouteFeedbackRequest) -> RouteFeedbackReceipt:
+def record(session: Session, reporter_id: str, request: RouteFeedbackRequest) -> RouteFeedbackReceipt:
     report_id = request.request_id.hex
     payload = request.model_dump(mode="json", exclude={"request_id"})
     payload["note"] = request.note.strip()
     row = session.get(RouteFeedbackRow, report_id)
     if row is None:
         route = (
-            get_route_snapshot(session, request.itinerary_id) if request.itinerary_id
+            get_route_snapshot(session, reporter_id, request.itinerary_id) if request.itinerary_id
             else RouteRepository(session).get(request.route_id)
         )
         if route is None or route.id != request.route_id:
@@ -95,11 +95,12 @@ def record(session: Session, request: RouteFeedbackRequest) -> RouteFeedbackRece
         points = geometry[request.section.start_edge:request.section.end_edge + 1]
         session.execute(insert(RouteFeedbackRow).values(
             id=report_id, created_at=datetime.now(UTC).isoformat(), status="pending", revision=1,
+            reporter_id=reporter_id,
             details={"request": payload, "osm_node_ids": nodes,
                      "route_name": route.name, "geometry": [point.model_dump() for point in points]},
         ).on_conflict_do_nothing(index_elements=["id"]))
         row = session.get(RouteFeedbackRow, report_id)
-    if row.details["request"] != payload:
+    if row.reporter_id != reporter_id or row.details["request"] != payload:
         raise ValueError("该反馈编号已被使用，请重新选择路段后提交。")
     receipt = RouteFeedbackReceipt(id=row.id, status=row.status, created_at=row.created_at)
     session.commit()
