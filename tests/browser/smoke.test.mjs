@@ -31,18 +31,24 @@ function startServer(database) {
   return { child, url };
 }
 
-test('region startup recovers and route categories request maps in batches', { timeout: 60000 }, async () => {
+test('HTTP demo recovers startup, compares maps, and submits and reviews feedback', { timeout: 60000 }, async () => {
   const folder = await mkdtemp(join(tmpdir(), 'hiking-smoke-'));
   const { child, url } = startServer(join(folder, 'hiking.sqlite'));
   let browser;
   try {
-    const address = await url;
+    const local = new URL(await url);
+    const address = 'http://hiking-demo.test';
     browser = await chromium.launch({
       executablePath: process.env.HIKING_CHROMIUM,
       args: process.env.HIKING_CHROMIUM ? ['--no-sandbox', '--disable-dev-shm-usage'] : [],
     });
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(12000);
+    await page.route(address + '/**', async (route) => {
+      const target = new URL(route.request().url());
+      target.host = local.host;
+      await route.fulfill({ response: await route.fetch({ url: target.href }) });
+    });
     await page.route('https://tile.openstreetmap.org/**', (request) => request.abort());
     await page.route('https://api.open-meteo.com/**', (request) => request.abort());
     await page.route('**/api/regions', (request) => request.fulfill({ status: 404, json: { detail: 'Not Found' } }));
@@ -121,6 +127,7 @@ test('region startup recovers and route categories request maps in batches', { t
 
     await page.getByText('提交路况反馈', { exact: true }).click();
     await page.getByLabel('情况说明（可选）').fill('测试路段施工');
+    assert.deepEqual(await page.evaluate(() => [isSecureContext, typeof crypto.randomUUID]), [false, 'undefined']);
     await page.getByRole('button', { name: '提交反馈', exact: true }).click();
     await page.getByText('反馈已保存，待核实', { exact: false }).waitFor();
 

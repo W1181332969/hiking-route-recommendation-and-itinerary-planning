@@ -35,6 +35,15 @@ export const rerouteMarkup = `
 const coordinates = ({ latitude, longitude }) => [latitude, longitude];
 const kmMark = (metres) => (metres / 1000).toFixed(3);
 
+function newFeedbackId() {
+  // getRandomValues is available when the demo runs over HTTP on a server IP.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+}
+
 function selectableSections(data) {
   let walked = 0;
   const sections = [];
@@ -207,12 +216,12 @@ export function mountReroute(map, plan, saved, data, signal, onAdopt) {
     const form = new FormData(reportForm);
     const fields = { kind: form.get('kind'), note: form.get('note').trim() };
     const fingerprint = JSON.stringify(fields);
-    if (reportAttempt?.fingerprint !== fingerprint) {
-      reportAttempt = { fingerprint, id: crypto.randomUUID() };
-    }
     reportSubmit.disabled = true;
     reportStatus.textContent = '正在保存反馈…';
     try {
+      if (reportAttempt?.fingerprint !== fingerprint) {
+        reportAttempt = { fingerprint, id: newFeedbackId() };
+      }
       const receipt = await reportRouteSection(plan, saved, sectionPayload(), {
         ...fields, request_id: reportAttempt.id,
       }, signal);
