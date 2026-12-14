@@ -51,11 +51,28 @@ function createMap(element, plan, status) {
     const pane = map.createPane('regional');
     pane.style.zIndex = '190';
     pane.style.pointerEvents = 'none';
-    const base = L.imageOverlay('/maps/' + name + '.webp', [sw, ne], {
+    const baseUrl = '/maps/' + name + '.webp';
+    const base = L.imageOverlay(baseUrl, [sw, ne], {
       pane: 'regional', alt: plan.preferences.region + '简化底图',
     }).addTo(map);
     // Remain usable even when the tile provider stalls or only some tiles load.
-    base.on('error', () => { note.textContent = ' 区域底图加载失败，请检查网络。'; });
+    let retries = 0;
+    let retryTimer;
+    const baseNote = document.createElement('span');
+    status.append(baseNote);
+    base.on('load', () => { baseNote.textContent = ''; });
+    base.on('remove', () => clearTimeout(retryTimer));
+    base.on('error', () => {
+      if (retries >= 2) {
+        baseNote.textContent = ' 区域底图暂不可用，请换网络后重新打开地图。';
+        return;
+      }
+      baseNote.textContent = ' 正在重试区域底图…';
+      retries++;
+      retryTimer = setTimeout(() => {
+        if (map.hasLayer(base)) base.setUrl(baseUrl + '?retry=' + retries);
+      }, retries === 1 ? 400 : 1600);
+    });
     L.control.layers({}, { '在线详细底图': online }, { collapsed: false }).addTo(map);
     online.on('tileerror', () => { note.textContent = ' 部分在线地图未加载，下层为区域简图。'; });
     online.on('remove', () => { note.textContent = ' 正在查看区域简图。'; });
@@ -190,6 +207,11 @@ export async function openRouteMap(plan, saved, onAdopt) {
     }, { signal: controller.signal });
   } catch (error) {
     if (active === state) {
+      if (error.status === 503 && !state.map) {
+        status.textContent = error.message;
+        showRegionOnly(element, plan, status, state);
+        return;
+      }
       closeRouteMap();
       element.hidden = true;
       status.textContent = `地图暂不可用。${error.message}`;
@@ -266,6 +288,11 @@ export async function openComparisonMap(candidates, onView) {
     map.fitBounds(bounds, { padding: [24, 24], maxZoom: 16, animate: false });
   } catch (error) {
     if (active !== state) return;
+    if (error.status === 503 && !state.map && candidates.length) {
+      status.textContent = error.message;
+      showRegionOnly(element, candidates[0].plan, status, state);
+      return;
+    }
     closeRouteMap();
     element.hidden = true;
     status.textContent = `地图暂不可用。${error.message}`;

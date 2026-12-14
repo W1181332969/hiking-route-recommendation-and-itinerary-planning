@@ -94,6 +94,7 @@ test('HTTP demo recovers startup, compares maps, and submits and reviews feedbac
     const cards = page.locator('#candidate-cards article');
     assert.doesNotMatch(await page.locator('#candidate-cards').innerText(), /自动提取的步道路段/);
 
+    await page.route('**/maps/east.webp', route => route.fulfill({ status: 503, body: 'unavailable' }), { times: 1 });
     const maps = [];
     page.on('request', (request) => {
       if (/\/api\/routes\/(maps\?|.+\/map$)/.test(request.url())) maps.push(request.url());
@@ -108,6 +109,7 @@ test('HTTP demo recovers startup, compares maps, and submits and reviews feedbac
     assert.match(maps[0], /\/api\/routes\/maps\?/);
     await page.getByRole('button', { name: '收起对比地图' }).click();
     assert.equal(await page.locator('#candidate-map-view').isVisible(), false);
+    await page.route('**/api/routes/maps?*', route => route.fulfill({ status: 503, body: 'unavailable' }), { times: 1 });
     await page.getByRole('button', { name: '在地图上比较本页' }).click();
     await page.locator('#candidate-map .leaflet-overlay-pane path').first().waitFor();
     await page.getByRole('button', { name: '下一页' }).click();

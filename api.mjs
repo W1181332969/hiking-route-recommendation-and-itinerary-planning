@@ -8,9 +8,10 @@ export function newRequestId() {
 }
 
 class RequestError extends Error {
-  constructor(message, retryable = false) {
+  constructor(message, retryable = false, status = 0) {
     super(message);
     this.retryable = retryable;
+    this.status = status;
   }
 }
 
@@ -18,18 +19,21 @@ function actionName(path, method) {
   if (path === '/auth/logout') return '退出登录';
   if (path === '/auth/login') return '登录';
   if (path === '/auth/register') return '注册';
+  if (path.endsWith('/map') || path.startsWith('/routes/maps?')) return '读取地图';
   if (path.startsWith('/itineraries') && method !== 'GET') return '保存行程';
   return '请求';
 }
 
-// Retry only writes that are safe to repeat, including a lost acknowledgement.
-async function retryOnce(action) {
-  try {
-    return await action();
-  } catch (error) {
-    if (!error.retryable) throw error;
-    await new Promise(resolve => setTimeout(resolve, 300));
-    return action();
+// Only replay reads or writes that are safe to repeat after a lost acknowledgement.
+async function withRetry(action, signal) {
+  for (let attempt = 0; ; attempt++) {
+    signal?.throwIfAborted();
+    try {
+      return await action();
+    } catch (error) {
+      if (!error.retryable || attempt >= (error.status === 503 ? 2 : 1)) throw error;
+      await new Promise(resolve => setTimeout(resolve, attempt === 0 ? 400 : 1600));
+    }
   }
 }
 
@@ -58,6 +62,12 @@ async function request(path, { method = 'GET', body, signal, notFoundMessage, ti
       if (response.status === 401 && path === '/auth/logout') return null;
       if (response.status === 401 && !path.startsWith('/auth/')) globalThis.window?.dispatchEvent(new Event('hiking-session-expired'));
       if (response.status === 409 && path.startsWith('/itineraries/')) throw new Error('行程已在另一处更新，请从「我的行程」重新打开。');
+      if (response.status === 503) {
+        const hint = path === '/auth/logout' ? '尚未确认退出，请稍后再试。'
+          : path === '/itineraries' && method === 'POST' ? '请先到「我的行程」核对保存结果。' : '';
+        const message = operation + '暂不可用（HTTP 503）。' + hint + '可换用手机热点重试。';
+        throw new RequestError(message, !response.headers.has('Retry-After'), 503);
+      }
       const fallback = response.status === 401 ? '登录已过期，请重新登录。'
         : response.status === 403 ? '请从本站首页登录后重试。'
         : response.status === 422 ? '请刷新页面后重新提交。'
@@ -80,7 +90,7 @@ async function request(path, { method = 'GET', body, signal, notFoundMessage, ti
 export const getAccount = () => request('/auth/me');
 export const logIn = (credentials) => request('/auth/login', { method: 'POST', body: credentials });
 export const registerAccount = (credentials) => request('/auth/register', { method: 'POST', body: credentials });
-export const logOut = () => retryOnce(() => request('/auth/logout', { method: 'POST', body: {} }));
+export const logOut = () => withRetry(() => request('/auth/logout', { method: 'POST', body: {} }));
 
 export function dayView(day) {
   return {
@@ -210,7 +220,7 @@ export async function savePlan(plan, campChanges, saved) {
   const body = {
     request_id: requestId, route_id: plan.route.id, preferences: plan.preferences, camp_changes: campChanges,
   };
-  const result = savedView(await retryOnce(() => submit('/itineraries', body)));
+  const result = savedView(await withRetry(() => submit('/itineraries', body)));
   pendingSaves.delete(plan);
   return result;
 }
@@ -231,11 +241,11 @@ export async function listSaved(signal) {
 
 export function getRouteMap(routeId, savedId, signal) {
   const path = savedId ? pathFor(savedId) : '/routes/' + encodeURIComponent(routeId);
-  return request(path + '/map', { signal });
+  return withRetry(() => request(path + '/map', { signal }), signal);
 }
 
 export function getRouteMaps(routeIds, signal) {
   const params = new URLSearchParams();
   for (const id of routeIds) params.append('ids', id);
-  return request('/routes/maps?' + params, { signal });
+  return withRetry(() => request('/routes/maps?' + params, { signal }), signal);
 }

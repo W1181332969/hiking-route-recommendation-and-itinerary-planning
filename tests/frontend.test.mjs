@@ -147,3 +147,29 @@ test('a rejected write reports its real operation and is not retried', async t =
   await assert.rejects(savePlan(planView(plan), [], null), /保存行程失败.*403/);
   assert.equal(requests.mock.callCount(), 2);
 });
+
+test('map requests tolerate two 503 responses, then stop and respect cancellation', async t => {
+  const { getRouteMap } = await import('../api.mjs');
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++;
+    if (calls === 3) return Response.json({ segments: [] });
+    return new Response('Service unavailable', {status: 503});
+  });
+  assert.deepEqual(await getRouteMap('abc'), { segments: [] });
+  assert.equal(calls, 3);
+  await assert.rejects(getRouteMaps(['abc']), /读取地图.*HTTP 503/);
+  assert.equal(calls, 6);
+  const c = new AbortController();
+  c.abort();
+  await assert.rejects(getRouteMap('abc', null, c.signal), {name:'AbortError'});
+  assert.equal(calls, 6);
+});
+
+test('a server-directed pause is respected and a failed logout never reports success', async t => {
+  const { logOut } = await import('../api.mjs');
+  const calls = t.mock.method(globalThis, 'fetch', async () =>
+    new Response('Unavailable', { status: 503, headers: { 'Retry-After': '60' } }));
+  await assert.rejects(logOut(), /503.*尚未确认退出/);
+  assert.equal(calls.mock.callCount(), 1);
+});
