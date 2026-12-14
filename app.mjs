@@ -23,7 +23,7 @@ let registering = false;
 let signingOut = false;
 const accountForm = $('#account-form');
 const accountDialog = $('#account-dialog');
-const loginTarget = new URLSearchParams(window.location.search).get('login');
+let adminLogin = false;
 
 function setAccount(value) {
   account = value;
@@ -32,6 +32,7 @@ function setAccount(value) {
   $('#account-name').hidden = !account;
   $('#account-name').textContent = account ? account.username + (account.role === 'admin' ? ' · 管理员' : '') : '';
   $('#review-link').hidden = account?.role !== 'admin';
+  $('#review-login').hidden = account?.role === 'admin';
   $('[data-screen="saved"]').hidden = !account;
   $('#login-gate').hidden = Boolean(account);
   form.hidden = !account;
@@ -47,10 +48,18 @@ function setAccountMode(register) {
   $('#account-error').textContent = register ? '用户名可用英文字母、数字和下划线，密码至少 12 个字符。' : '';
 }
 
-function openLogin() {
+function openLogin(forReview = false) {
   if (accountDialog.open) return;
+  adminLogin = forReview === true;
   accountForm.reset();
   setAccountMode(false);
+  $('#account-switch').hidden = adminLogin;
+  accountForm.elements.username.readOnly = adminLogin;
+  if (adminLogin) {
+    $('#account-title').textContent = '管理员登录';
+    accountForm.elements.username.value = 'admin';
+    $('#account-error').textContent = '请使用本站管理员密码。登录成功后将打开路况审核。';
+  }
   accountDialog.showModal();
 }
 
@@ -74,6 +83,7 @@ function clearAccount() {
 }
 
 $('#open-login').addEventListener('click', openLogin);
+$('#review-login').addEventListener('click', () => openLogin(true));
 $('#planner-login').addEventListener('click', openLogin);
 $('#account-switch').addEventListener('click', () => setAccountMode(!registering));
 $('#close-login').addEventListener('click', () => accountDialog.close());
@@ -83,11 +93,14 @@ accountForm.addEventListener('submit', async (event) => {
   submit.disabled = true;
   try {
     const credentials = Object.fromEntries(new FormData(accountForm));
-    setAccount(await (registering ? registerAccount(credentials) : logIn(credentials)));
+    const previous = account;
+    const next = await (registering ? registerAccount(credentials) : logIn(credentials));
+    if (previous && previous.id !== next.id) clearAccount();
+    setAccount(next);
     accountForm.reset();
     accountDialog.close();
     $('#account-status').hidden = true;
-    if (loginTarget === 'review' && account.role === 'admin') window.location.assign('/review');
+    if (adminLogin && account.role === 'admin') window.location.assign('/review');
     else void initialize();
   } catch (error) {
     $('#account-error').textContent = error.message;
@@ -1044,8 +1057,14 @@ async function initialize() {
 $('#retry-regions').addEventListener('click', () => void initialize());
 getAccount().then((value) => {
   setAccount(value);
+  const url = new URL(window.location.href);
+  if (url.searchParams.get('login') === 'review') {
+    url.searchParams.delete('login');
+    window.history.replaceState(window.history.state, '', url);
+    if (value?.role === 'admin') return window.location.replace('/review');
+    openLogin(true);
+  }
   if (value) void initialize();
-  else if (loginTarget === 'review') openLogin();
 }).catch((error) => {
   setAccount(null);
   $('#account-status').hidden = false;

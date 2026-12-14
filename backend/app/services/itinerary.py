@@ -1,14 +1,16 @@
 from datetime import timedelta
+from hashlib import sha256
 from uuid import uuid4
 
 from sqlalchemy import select
+from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
 from app.domain.planner import ItineraryPlanner
 from app.domain.route import Route
 from app.persistence.models import ItineraryRow
-from app.schemas import CampChange, ItineraryUpdate, Plan, PlanRequest, RoadNotice, SavedItinerary, TrackSection
+from app.schemas import CampChange, ItineraryUpdate, Plan, RoadNotice, SavedItinerary, SaveRequest, TrackSection
 from . import reroute, road_conditions
 from .recommendation import describe, preview
 from .track_sections import Edge
@@ -89,18 +91,22 @@ def _get(session: Session, owner_id: str, itinerary_id: str) -> ItineraryRow:
     return row
 
 
-def save(session: Session, owner_id: str, request: PlanRequest) -> SavedItinerary:
+def save(session: Session, owner_id: str, request: SaveRequest) -> SavedItinerary:
+    # A lost response may cause a retry. Scope the key to this account and this exact plan.
+    save_id = uuid4().hex
+    if request.request_id is not None:
+        save_id = sha256(f"{owner_id}:{request.model_dump_json()}".encode()).hexdigest()[:32]
+        if session.get(ItineraryRow, save_id) is not None:
+            return get(session, owner_id, save_id)
     route, plan = preview(session, request, owner_id)
-    row = ItineraryRow(
-        id=uuid4().hex,
+    session.execute(insert(ItineraryRow).values(
+        id=save_id,
         route_id=route.id,
         owner_id=owner_id,
         route_snapshot=route.model_dump(mode="json"),
         plan=plan.model_dump(mode="json", exclude={"route"}),
-    )
-    session.add(row)
-    session.flush()
-    response = _view(row, plan, road_conditions.published(session, plan.preferences))
+    ).on_conflict_do_nothing(index_elements=["id"]))
+    response = get(session, owner_id, save_id)
     session.commit()
     return response
 

@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.schemas import ItineraryUpdate, Plan, PlanRequest, SavedItinerary, SavedPreviewRequest, SavedRerouteRequest
+from app.schemas import ItineraryUpdate, Plan, SavedItinerary, SavedPreviewRequest, SavedRerouteRequest, SaveRequest
 from app.services import itinerary
 from app.schemas_map import RouteMap
 from .dependencies import Account, Database, same_origin
@@ -9,7 +9,7 @@ router = APIRouter(prefix="/api/itineraries", tags=["itineraries"], dependencies
 
 
 @router.post("", status_code=201)
-def save(request: PlanRequest, session: Database, account: Account) -> SavedItinerary:
+def save(request: SaveRequest, session: Database, account: Account) -> SavedItinerary:
     try:
         return itinerary.save(session, account.id, request)
     except LookupError as error:

@@ -822,3 +822,23 @@ def test_other_days_are_recommended_when_the_daily_limit_excludes_the_requested_
     groups = too_long["alternative_day_groups"]
     assert [group["days"] for group in groups] == [2, 3]
     assert all(day["distance_meters"] <= 5000 for group in groups for plan in group["plans"] for day in plan["days"])
+
+
+def test_retry_save_after_lost_response_is_idempotent_per_user(client):
+    first = dict(PLAN, request_id=str(uuid4()))
+    a = client.post("/api/itineraries", json=first)
+    assert a.status_code == 201, a.text
+    retry = client.post("/api/itineraries", json=first)
+    assert retry.status_code == 201 and retry.json() == a.json()
+    assert len(client.get("/api/itineraries").json()) == 1
+    another = TestClient(client.app)
+    assert another.post("/api/auth/register", json={
+        "username": "retry_user", "password": "a-sample-password",
+    }).status_code == 201
+    b = another.post("/api/itineraries", json=first)
+    assert b.status_code == 201 and b.json()["id"] != a.json()["id"]
+    assert another.get("/api/itineraries/" + a.json()["id"]).status_code == 404
+    assert client.post("/api/itineraries", json=dict(PLAN, request_id=str(uuid4()))).json()["id"] != a.json()["id"]
+    assert client.post("/api/auth/logout").status_code == 204
+    assert client.post("/api/auth/logout").status_code == 204
+    assert client.post("/api/itineraries", json=first).status_code == 401

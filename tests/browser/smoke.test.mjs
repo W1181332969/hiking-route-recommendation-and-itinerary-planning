@@ -263,6 +263,10 @@ test('HTTP demo recovers startup, compares maps, and submits and reviews feedbac
     await page.goto(address + '/review');
     await page.getByText('只有管理员可以审核路况。', { exact: false }).waitFor();
     await page.getByRole('link', { name: '返回徒步规划' }).click();
+    await page.locator('#review-login').click();
+    assert.equal(await page.locator('input[name=username]').inputValue(), 'admin');
+    await page.locator('#close-login').click();
+    await page.route('**/api/auth/logout', route => route.fulfill({ status: 502, body: 'Bad Gateway' }), { times: 1 });
     await page.getByRole('button', { name: '退出' }).click();
     await page.getByRole('button', { name: '登录 / 注册' }).click();
     await page.getByLabel('用户名').fill('admin');

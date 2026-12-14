@@ -123,3 +123,27 @@ test('current weather is separate from the plan, preserving zero, missing and ou
   assert.match(rows[0].concern, /雷暴/);
   assert.equal(rows[1], null);
 });
+
+test('logout and save recover once from proxy failures and reuse the save id', async t => {
+  const { logOut, savePlan } = await import('../api.mjs');
+  const attempts = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    attempts.push([url, options.body]);
+    if (attempts.length % 2) return new Response('Bad Gateway', { status: 502 });
+    if (url === '/api/auth/logout') return new Response(null, { status: 204 });
+    return Response.json({ id: 'ok', plan });
+  });
+  assert.equal((await savePlan(planView(plan), [], null)).id, 'ok');
+  assert.ok(JSON.parse(attempts[0][1]).request_id);
+  assert.deepEqual(attempts[0], attempts[1]);
+  assert.equal(await logOut(), null);
+  assert.equal(attempts.length, 4);
+});
+
+test('a rejected write reports its real operation and is not retried', async t => {
+  const { logOut, savePlan } = await import('../api.mjs');
+  const requests = t.mock.method(globalThis, 'fetch', async () => new Response('Forbidden', { status: 403 }));
+  await assert.rejects(logOut(), /退出登录失败.*403/);
+  await assert.rejects(savePlan(planView(plan), [], null), /保存行程失败.*403/);
+  assert.equal(requests.mock.callCount(), 2);
+});

@@ -24,6 +24,10 @@ class PlanRequest(Input):
     camp_changes: list[CampChange] = Field(default_factory=list, max_length=50)
 
 
+class SaveRequest(PlanRequest):
+    request_id: UUID | None = None
+
+
 class RouteCandidateDisplay(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: RouteId

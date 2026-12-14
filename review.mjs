@@ -168,7 +168,8 @@ async function initializeReview() {
       return;
     }
     if (account.role !== 'admin') {
-      status.textContent = '只有管理员可以审核路况。请退出普通账号后切换。';
+      status.textContent = '只有管理员可以审核路况。请切换到管理员账号。';
+      document.querySelector('#review-login').hidden = false;
       return;
     }
     document.querySelector('#review-account').textContent = account.username + ' · 管理员';

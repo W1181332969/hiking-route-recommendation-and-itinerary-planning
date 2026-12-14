@@ -1,4 +1,40 @@
+export function newRequestId() {
+  // getRandomValues is available when the demo runs over HTTP on a server IP.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+}
+
+class RequestError extends Error {
+  constructor(message, retryable = false) {
+    super(message);
+    this.retryable = retryable;
+  }
+}
+
+function actionName(path, method) {
+  if (path === '/auth/logout') return '退出登录';
+  if (path === '/auth/login') return '登录';
+  if (path === '/auth/register') return '注册';
+  if (path.startsWith('/itineraries') && method !== 'GET') return '保存行程';
+  return '请求';
+}
+
+// Retry only writes that are safe to repeat, including a lost acknowledgement.
+async function retryOnce(action) {
+  try {
+    return await action();
+  } catch (error) {
+    if (!error.retryable) throw error;
+    await new Promise(resolve => setTimeout(resolve, 300));
+    return action();
+  }
+}
+
 async function request(path, { method = 'GET', body, signal, notFoundMessage, timeout = 8000 } = {}) {
+  const operation = actionName(path, method);
   const controller = new AbortController();
   const cancel = () => controller.abort();
   if (signal?.aborted) cancel();
@@ -18,15 +54,22 @@ async function request(path, { method = 'GET', body, signal, notFoundMessage, ti
     });
     if (!response.ok) {
       if (response.status === 404 && notFoundMessage) throw new Error(notFoundMessage);
-      const { detail } = await response.json().catch(() => ({}));
+      const detail = (await response.json().catch(() => null))?.detail;
+      if (response.status === 401 && path === '/auth/logout') return null;
       if (response.status === 401 && !path.startsWith('/auth/')) globalThis.window?.dispatchEvent(new Event('hiking-session-expired'));
       if (response.status === 409 && path.startsWith('/itineraries/')) throw new Error('行程已在另一处更新，请从「我的行程」重新打开。');
-      throw new Error(typeof detail === 'string' ? detail : '请求失败，请检查出行条件后重试。');
+      const fallback = response.status === 401 ? '登录已过期，请重新登录。'
+        : response.status === 403 ? '请从本站首页登录后重试。'
+        : response.status === 422 ? '请刷新页面后重新提交。'
+        : '请检查网络或稍后重试。';
+      const message = typeof detail === 'string' ? detail : operation + '失败（HTTP ' + response.status + '）。' + fallback;
+      throw new RequestError(message, response.status === 408 || response.status >= 500);
     }
     return response.status === 204 ? null : await response.json();
   } catch (error) {
-    if (timedOut) throw new Error('后端响应超时，请稍后重试。');
-    if (error instanceof TypeError) throw new Error('无法连接后端，请确认本地服务正在运行。');
+    if (timedOut) throw new RequestError(operation + '超时，请稍后重试。', true);
+    if (error instanceof TypeError) throw new RequestError(operation + '时无法连接服务器，请检查网络。', true);
+    if (error instanceof SyntaxError && operation !== '请求') throw new RequestError(operation + '时服务器返回了异常内容，请刷新后重试。', true);
     throw error;
   } finally {
     clearTimeout(timer);
@@ -37,7 +80,7 @@ async function request(path, { method = 'GET', body, signal, notFoundMessage, ti
 export const getAccount = () => request('/auth/me');
 export const logIn = (credentials) => request('/auth/login', { method: 'POST', body: credentials });
 export const registerAccount = (credentials) => request('/auth/register', { method: 'POST', body: credentials });
-export const logOut = () => request('/auth/logout', { method: 'POST' });
+export const logOut = () => retryOnce(() => request('/auth/logout', { method: 'POST', body: {} }));
 
 export function dayView(day) {
   return {
@@ -159,11 +202,17 @@ export function reportRouteSection(plan, saved, section, report, signal) {
   });
 }
 
+const pendingSaves = new WeakMap();
 export async function savePlan(plan, campChanges, saved) {
   if (saved) return updateSaved(saved, { camp_changes: campChanges });
-  return savedView(await submit('/itineraries', {
-    route_id: plan.route.id, preferences: plan.preferences, camp_changes: campChanges,
-  }));
+  const requestId = pendingSaves.get(plan) ?? newRequestId();
+  pendingSaves.set(plan, requestId);
+  const body = {
+    request_id: requestId, route_id: plan.route.id, preferences: plan.preferences, camp_changes: campChanges,
+  };
+  const result = savedView(await retryOnce(() => submit('/itineraries', body)));
+  pendingSaves.delete(plan);
+  return result;
 }
 
 export async function updateSaved(saved, fields) {
