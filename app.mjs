@@ -1,3 +1,4 @@
+import { dayPhotos, enablePhotoViewer } from './scenery.mjs';
 import { estimateLabel, paginateCandidates } from './candidates.mjs';
 import { capacity, equipment, isCalendarDate, modeLabel } from './equipment.mjs';
 import { getCandidatePlan, getAccount, getSaved, listSaved, loadEndpointPairs, loadRegions, logIn, logOut, previewPlan, recommendRoutes, registerAccount, savePlan, updateSaved } from './api.mjs';
@@ -9,6 +10,7 @@ const form = $('#preferences');
 const dateInput = form.elements.date;
 const dateError = $('#date-error');
 const trip = $('#trip');
+enablePhotoViewer(trip);
 const output = $('#results');
 const archive = $('#history');
 const screens = { settings: 'intro-heading', candidates: 'results-heading', trip: 'trip-heading', saved: 'saved-heading' };
@@ -628,7 +630,8 @@ function dailyRows(plan) {
     const passed = plan.route.nodes.slice(day.from + 1, day.to).map((n) => esc(n.name));
     const alternatives = day.alternatives?.length ? `<details><summary>查看进度落后或超前时的备选</summary><ul>${day.alternatives.map((option) => `<li><strong>${esc(option.status)} · ${esc(option.name)}</strong><br>调整后当天走 ${option.today.km} 公里，约 ${minutes(option.today.minutes)}。次日走 ${option.next.km} 公里，约 ${minutes(option.next.minutes)}。<br><button type="button" data-action="use-camp" data-day="${index}" data-camp="${option.today.to}">采用${esc(option.name)}</button></li>`).join('')}</ul></details>` : '';
     return `<li class="day"><div class="day-number">第 ${index + 1} 天</div><div><h4>${esc(day.start)} → ${esc(day.end)}</h4><p>${brief(day)}</p>${passed.length ? `<p class="hint">途经 ${passed.join('、')}</p>` : ''}
-      ${day.night ? `<p class="overnight">${kind} · ${esc(day.night)}</p>` : ''}${alternatives || (day.alternatives ? '<p class="hint">这个分段暂无满足每日上限的备选营地。</p>' : '')}</div></li>`;
+      ${day.night ? `<p class="overnight">${kind} · ${esc(day.night)}</p>` : ''}${alternatives || (day.alternatives ? '<p class="hint">这个分段暂无满足每日上限的备选营地。</p>' : '')}
+      ${dayPhotos(plan.preferences.region, day)}</div></li>`;
   }).join('');
 }
 

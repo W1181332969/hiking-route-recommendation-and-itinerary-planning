@@ -233,3 +233,44 @@ select, input { min-width: 0; }
 }
 .candidate .road-notice { margin-top: 10px; }
 #login-gate button { width: 100%; }
+
+/* Every endpoint uses the same 960 × 540 landscape frame. */
+.scenes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 14px;
+  margin: 14px 0 9px;
+}
+.scene { margin: 0; min-width: 0; }
+.scene-open, .scene-missing {
+  display: grid; place-items: center; position: relative;
+  padding: 0; width: 100%; aspect-ratio: 16 / 9;
+  border: 0; border-radius: 12px; overflow: hidden;
+  background: #edf2ed; color: #52645b; min-height: 0;
+}
+.scene-open { cursor: zoom-in; }
+.scene-open img, .scene-viewer img { display: block; width: 100%; height: auto; aspect-ratio: 16/9; object-fit: cover; }
+.scene-open span {
+  position: absolute; left: 10px; top: 10px; border-radius: 5px;
+  padding: 4px 8px; font-size: 12px; background: rgb(8 34 29 / 74%); color: white;
+}
+.scene figcaption, .scene-viewer figcaption {
+  display: flex; align-items: baseline; justify-content: space-between;
+  flex-wrap: wrap; gap: 4px 10px; padding-top: 8px; font-size: 14px;
+}
+.scene figcaption a, .scene-viewer a { font-size: 12px; color: var(--muted); text-decoration: none; }
+.scene a:hover, .scene-viewer a:hover { text-decoration: underline; }
+.scene-viewer { padding: 0; width: min(960px, 94vw, 138vh); background: white; border: 0; border-radius: 14px; }
+.scene-viewer::backdrop { background: rgb(6 22 18 / 80%); }
+.scene-viewer figcaption { padding: 14px 16px; }
+.scene-viewer button { position: absolute; top: 10px; right: 10px; }
+@media (max-width: 580px) {
+  .timeline .day:has(.scenes) { display: block; }
+  .timeline .day:has(.scenes) .day-number { margin-bottom: 6px; }
+  .scenes { gap: 8px; }
+  .scene-open { border-radius: 8px; }
+  .scene-open span { left: 5px; top: 5px; font-size: 10px; padding: 2px 5px; }
+  .scene figcaption { display: grid; font-size: 13px; }
+  .scene figcaption a { font-size: 11px; }
+}
